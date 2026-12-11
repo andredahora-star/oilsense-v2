@@ -387,3 +387,131 @@ export function tamanhoLegivel(bytes?: number | null): string {
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB'
   return (bytes / 1024 / 1024).toFixed(1) + ' MB'
 }
+
+
+
+// ---------------------------------------------------------------------
+// Modelos de checklist
+//
+// O checklist nao e escrito a mao em cada intervencao: vem de um modelo.
+// O item e COPIADO para a intervencao no momento em que o modelo e
+// aplicado, entao revisar o modelo depois nao reescreve o passado.
+// ---------------------------------------------------------------------
+
+export interface ChecklistTemplate {
+  id: string
+  codigo: string
+  nome: string
+  revisao: string
+  tipo: 'base' | 'condicional'
+  gatilho: string | null
+  descricao: string | null
+  ativo: boolean
+}
+
+export const BLOCO_LABEL: Record<string, string> = {
+  liberacao: 'Portao de liberacao (Anexo D)',
+  dia1_manha: 'Dia 1 - manha: acesso, liberacao e limpeza',
+  dia1_tarde: 'Dia 1 - tarde: inspecao, dispositivos e reaperto',
+  coleta: 'Dia 1 - fechamento: coleta do fluido',
+  dia2_preparacao: 'Dia 2 - manha: preparacao da superficie',
+  dia2_aplicacao: 'Dia 2 - aplicacao e cura',
+  dia2_fechamento: 'Dia 2 - tarde: vedacao, estanqueidade e devolucao',
+  tanque: 'Tanque e parte ativa',
+  painel: 'Painel e alojamento',
+  acessorios: 'Acessorios e protecoes',
+}
+
+export async function listarTemplates(sb: SupabaseClient, tipo?: 'base' | 'condicional') {
+  let q = sb.from('checklist_templates').select('*').eq('ativo', true).order('codigo')
+  if (tipo) q = q.eq('tipo', tipo)
+  const { data } = await q
+  return (data || []) as ChecklistTemplate[]
+}
+
+/** Copia os itens do modelo para a intervencao. Nao duplica o que ja esta la. */
+export async function aplicarTemplate(
+  sb: SupabaseClient,
+  interventionId: string,
+  templateId: string,
+  origem: 'base' | 'condicional',
+): Promise<{ erro: string | null; itens: number }> {
+  const { data: itens } = await sb
+    .from('checklist_template_items')
+    .select('item, bloco, pergunta, ordem')
+    .eq('template_id', templateId)
+    .order('ordem')
+
+  const linhas = (itens || []).map((i: any) => ({
+    intervention_id: interventionId,
+    template_id: templateId,
+    origem,
+    item: i.item,
+    bloco: i.bloco,
+    pergunta: i.pergunta,
+    ordem: i.ordem,
+  }))
+  if (linhas.length === 0) return { erro: 'O modelo nao tem itens.', itens: 0 }
+
+  const { error } = await sb
+    .from('intervention_checklist')
+    .upsert(linhas, { onConflict: 'intervention_id,item', ignoreDuplicates: true })
+
+  return { erro: error ? error.message : null, itens: linhas.length }
+}
+
+/**
+ * Abre uma intervencao e ja aplica o modelo base.
+ * O codigo segue a TAG: CL_XV-07 vira CL-XV-07-2026-01.
+ */
+export async function criarIntervencao(
+  sb: SupabaseClient,
+  dados: {
+    subscriptionId: string
+    transformerId: string
+    tag: string
+    parque?: string | null
+    programadaPara: string
+    equipe: string[]
+    numeroPt?: string
+    observacoes?: string
+  },
+): Promise<{ id: string | null; erro: string | null }> {
+  const ano = Number(dados.programadaPara.slice(0, 4)) || new Date().getFullYear()
+
+  const { count } = await sb
+    .from('interventions')
+    .select('id', { count: 'exact', head: true })
+    .eq('transformer_id', dados.transformerId)
+    .gte('programada_para', ano + '-01-01')
+    .lte('programada_para', ano + '-12-31')
+
+  const seq = String((count || 0) + 1).padStart(2, '0')
+  const codigo = `${dados.tag.replace(/_/g, '-')}-${ano}-${seq}`
+
+  const { data, error } = await sb
+    .from('interventions')
+    .insert({
+      subscription_id: dados.subscriptionId,
+      transformer_id: dados.transformerId,
+      codigo,
+      parque: dados.parque || null,
+      tag_wtg: dados.tag,
+      estado: 'programado',
+      programada_para: dados.programadaPara,
+      numero_pt: dados.numeroPt || null,
+      equipe: dados.equipe,
+      observacoes: dados.observacoes || null,
+    })
+    .select('id')
+    .limit(1)
+
+  if (error) return { id: null, erro: 'Nao foi possivel abrir a intervencao: ' + error.message }
+  const id = data && data[0] ? data[0].id : null
+  if (!id) return { id: null, erro: 'A intervencao foi criada mas nao retornou id.' }
+
+  const base = (await listarTemplates(sb, 'base'))[0]
+  if (base) await aplicarTemplate(sb, id, base.id, 'base')
+
+  return { id, erro: null }
+}
