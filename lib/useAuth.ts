@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { useRouter } from 'next/navigation'
 
 const supabase = createClient(
@@ -8,11 +8,57 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
+/** Onde fica o tenant escolhido pelo admin. A Sidebar grava, o useAuth le. */
+export const TENANT_KEY = 'oilsense:tenant'
+
+/** Modulos que o cliente enxerga. Vem de subscriptions.modulos. */
+export interface Modulos {
+  transformadores?: boolean
+  redutores?: boolean
+}
+
+export interface Tenant {
+  id: string
+  company_name: string | null
+  is_admin: boolean
+  modulos: Modulos
+}
+
+const MODULOS_PADRAO: Modulos = { transformadores: true, redutores: true }
+
+/**
+ * Resolve qual tenant esta em uso.
+ *
+ * Para o cliente comum o RLS devolve uma linha so. Para o admin devolve
+ * todas, e por isso a escolha precisa ser explicita: vem do localStorage
+ * (gravado pelo seletor da Sidebar) e, na falta dele, cai na propria conta.
+ */
+export async function resolverTenant(sb: SupabaseClient): Promise<{ tenant: Tenant | null; todos: Tenant[] }> {
+  const { data } = await sb
+    .from('subscriptions')
+    .select('id, company_name, is_admin, modulos')
+    .order('company_name')
+
+  const todos: Tenant[] = (data || []).map((s: any) => ({
+    id: s.id,
+    company_name: s.company_name,
+    is_admin: !!s.is_admin,
+    modulos: { ...MODULOS_PADRAO, ...(s.modulos || {}) },
+  }))
+
+  if (todos.length === 0) return { tenant: null, todos }
+
+  const escolhido = typeof window !== 'undefined' ? window.localStorage.getItem(TENANT_KEY) : null
+  const tenant = todos.find(t => t.id === escolhido) || todos.find(t => t.is_admin) || todos[0]
+  return { tenant, todos }
+}
+
 export function useAuth() {
   const [user, setUser]   = useState<any>(null)
   const [subId, setSubId] = useState<string|null>(null)
   const [company, setCompany] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
+  const [modulos, setModulos] = useState<Modulos>(MODULOS_PADRAO)
   const [loading, setLoading] = useState(true)
   const [alertCount, setAlertCount] = useState(0)
   const router = useRouter()
@@ -21,29 +67,22 @@ export function useAuth() {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!session) { router.push('/login'); return }
       setUser(session.user)
-      // IMPORTANTE: nao filtrar por .eq('user_id', ...) aqui — com o modelo
-      // multiusuario, subscriptions.user_id so guarda o criador original da
-      // conta, nao quem pode acessar. O RLS de subscriptions ja resolve isso
-      // via subscription_members (qualquer membro da empresa passa), entao
-      // basta deixar o RLS filtrar sozinho.
-      // Tambem nao usar .single() aqui — com RLS de admin habilitada, a query
-      // pode retornar mais de uma linha, e .single() lanca erro silencioso
-      // deixando subId travado em null.
-      const { data: subs } = await supabase
-        .from('subscriptions')
-        .select('id, company_name, is_admin')
-        .limit(1)
-      const sub = subs && subs.length > 0 ? subs[0] : null
-      if (sub) {
-        setSubId(sub.id)
-        setCompany(sub.company_name||'')
-        setIsAdmin(!!sub.is_admin)
-        const { count } = await supabase.from('alerts').select('id',{count:'exact',head:true}).eq('subscription_id',sub.id).eq('resolved',false)
+      // IMPORTANTE: nao filtrar por .eq('user_id', ...) aqui — subscriptions.user_id
+      // guarda o criador original da conta, nao quem pode acessar. Deixar o RLS
+      // filtrar sozinho. E nao usar .single(): com RLS de admin a query devolve
+      // mais de uma linha e .single() lanca erro silencioso.
+      const { tenant } = await resolverTenant(supabase)
+      if (tenant) {
+        setSubId(tenant.id)
+        setCompany(tenant.company_name || '')
+        setIsAdmin(tenant.is_admin)
+        setModulos(tenant.modulos)
+        const { count } = await supabase.from('alerts').select('id',{count:'exact',head:true}).eq('subscription_id',tenant.id).eq('resolved',false)
         setAlertCount(count||0)
       }
       setLoading(false)
     })
   }, [])
 
-  return { user, subId, company, loading, isAdmin, alertCount, supabase }
+  return { user, subId, company, loading, isAdmin, modulos, alertCount, supabase }
 }

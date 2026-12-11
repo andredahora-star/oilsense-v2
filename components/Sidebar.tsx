@@ -4,6 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import Image from 'next/image'
 import InstallButton from './InstallButton'
+import { TENANT_KEY, resolverTenant, type Modulos } from '@/lib/useAuth'
 
 const icoBurger = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
 
@@ -16,6 +17,7 @@ const icoDash   = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><
 const icoAssets = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2L14 5.5V10.5L8 14L2 10.5V5.5L8 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8" r="2" fill="currentColor" opacity=".6"/></svg>'
 const icoAnal   = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 12L5 8L8 10L11 5L14 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 const icoAlert  = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2L14 13H2L8 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6v3M8 11v.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
+const icoInterv = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8h3l2-4 2 8 2-4h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 const icoOS     = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M5 6h6M5 9h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
 const icoImport = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2v8M5 7l3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 12h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
 const icoAdmin  = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="5" r="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M3 13c0-2.8 2.2-5 5-5s5 2.2 5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
@@ -26,14 +28,15 @@ const NAV = [
   { href:'/dashboard', label:'Dashboard',          ico:icoDash },
   { href:'/assets',    label:'Transformadores',    ico:icoAssets },
   { href:'/analyses',  label:'Analises',           ico:icoAnal },
-  { href:'/gearboxes', label:'Redutores',          ico:icoGear },
+  { href:'/gearboxes', label:'Redutores',          ico:icoGear, mod:'redutores' },
   { href:'/alerts',    label:'Alertas',            ico:icoAlert },
   { href:'/orders',    label:'Ordens de Servico',  ico:icoOS },
+  { href:'/interventions', label:'Intervencoes',  ico:icoInterv },
 ]
 
 const NAV2 = [
   { href:'/import', label:'Importar Laudos (Transformador)', ico:icoImport },
-  { href:'/lube-import', label:'Importar Laudos (Redutor)', ico:icoImport },
+  { href:'/lube-import', label:'Importar Laudos (Redutor)', ico:icoImport, mod:'redutores' },
 ]
 
 export default function Sidebar({
@@ -46,10 +49,35 @@ export default function Sidebar({
   const initials = email ? email.slice(0,2).toUpperCase() : 'OS'
   const [open, setOpen] = useState(false)
   const [impersonating, setImpersonating] = useState<string|null>(null)
+  const [tenants, setTenants] = useState<{id:string; company_name:string|null}[]>([])
+  const [modulos, setModulos] = useState<Modulos>({})
+  const [tenantAtual, setTenantAtual] = useState<string>('')
 
   useEffect(() => {
     setImpersonating(sessionStorage.getItem('impersonating'))
   }, [])
+
+  // Para o admin o RLS devolve varios tenants. Sem escolha explicita o app
+  // caia num cliente arbitrario, por isso o seletor abaixo. O mesmo
+  // resolvedor diz quais modulos o cliente enxerga.
+  useEffect(() => {
+    resolverTenant(supabase).then(({ tenant, todos }) => {
+      setTenants(todos)
+      setModulos(tenant ? tenant.modulos : {})
+      const guardado = localStorage.getItem(TENANT_KEY)
+      const valido = guardado && todos.some(t => t.id === guardado)
+      setTenantAtual(valido ? guardado! : '')
+    })
+  }, [])
+
+  const visivel = (item: { mod?: string }) =>
+    !item.mod || (modulos as any)[item.mod] !== false
+
+  function trocarTenant(id: string) {
+    if (id) localStorage.setItem(TENANT_KEY, id)
+    else localStorage.removeItem(TENANT_KEY)
+    window.location.reload()
+  }
 
   async function logout() {
     sessionStorage.removeItem('impersonating')
@@ -77,6 +105,25 @@ export default function Sidebar({
         </div>
       </div>
 
+      {isAdmin && tenants.length > 1 && (
+        <div style={{margin:'0 12px 12px'}}>
+          <label style={{display:'block', fontSize:'10px', textTransform:'uppercase', letterSpacing:'.05em', color:'var(--text-dim)', marginBottom:'5px'}}>
+            Cliente
+          </label>
+          <select
+            className="input select"
+            style={{width:'100%', fontSize:'12px', padding:'6px 8px'}}
+            value={tenantAtual}
+            onChange={e => trocarTenant(e.target.value)}
+          >
+            <option value="">Minha conta</option>
+            {tenants.map(t => (
+              <option key={t.id} value={t.id}>{t.company_name || t.id}</option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {impersonating && (
         <div style={{margin:'0 12px 12px', padding:'8px 10px', background:'rgba(217,119,6,.12)', border:'1px solid rgba(217,119,6,.3)', borderRadius:'8px', fontSize:'11px', color:'#d97706', lineHeight:1.4}}>
           <strong>Visualizando como cliente</strong><br/>
@@ -86,7 +133,7 @@ export default function Sidebar({
       )}
 
       <nav className="sidebar-nav">
-        {NAV.map(item => {
+        {NAV.filter(visivel).map(item => {
           const active = path === item.href || path.startsWith(item.href + '/')
           return (
             <button key={item.href} className={'nav-item' + (active ? ' active' : '')} onClick={()=>go(item.href)}>
@@ -100,7 +147,7 @@ export default function Sidebar({
         })}
 
         <div className="nav-section-label">Ferramentas</div>
-        {NAV2.map(item => {
+        {NAV2.filter(visivel).map(item => {
           const active = path === item.href
           return (
             <button key={item.href} className={'nav-item' + (active ? ' active' : '')} onClick={()=>go(item.href)}>
