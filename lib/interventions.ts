@@ -246,3 +246,138 @@ export function dataCurta(valor?: string | null): string {
   if (isNaN(d.getTime())) return String(valor)
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
+
+
+// ---------------------------------------------------------------------
+// Documentos da intervencao
+//
+// O arquivo vai para o bucket 'documentos', em
+//   <subscription_id>/<intervention_id>/<arquivo>
+// A primeira pasta e o tenant, e e ela que o RLS do Storage confere.
+// ---------------------------------------------------------------------
+
+export const BUCKET_DOCS = 'documentos'
+
+export const TIPOS_DOCUMENTO = [
+  'rdo',
+  'laudo_fluido',
+  'relatorio_tecnico',
+  'rca',
+  'medicao',
+  'certificado',
+  'art',
+  'foto',
+  'checklist',
+  'outro',
+] as const
+
+export type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number]
+
+export const TIPO_DOCUMENTO_LABEL: Record<TipoDocumento, string> = {
+  rdo: 'RDO - relatorio diario de obra',
+  laudo_fluido: 'Laudo do fluido',
+  relatorio_tecnico: 'Relatorio tecnico',
+  rca: 'Analise de causa raiz',
+  medicao: 'Medicao',
+  certificado: 'Certificado',
+  art: 'ART',
+  foto: 'Registro fotografico',
+  checklist: 'Checklist preenchido',
+  outro: 'Outro',
+}
+
+export interface InterventionDocument {
+  id: string
+  subscription_id: string
+  intervention_id: string
+  tipo: TipoDocumento
+  codigo: string | null
+  titulo: string
+  emitido_em: string | null
+  arquivo_path: string | null
+  arquivo_nome: string | null
+  arquivo_bytes: number | null
+  observacao: string | null
+  created_at: string
+}
+
+export async function listarDocumentos(sb: SupabaseClient, interventionId: string) {
+  const { data } = await sb
+    .from('intervention_documents')
+    .select('*')
+    .eq('intervention_id', interventionId)
+    .order('emitido_em', { ascending: false, nullsFirst: false })
+    .order('created_at', { ascending: false })
+  return (data || []) as InterventionDocument[]
+}
+
+/** Tira acento e caractere estranho do nome, que vira caminho no Storage. */
+export function nomeSeguro(nome: string): string {
+  return nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 120)
+}
+
+export async function enviarDocumento(
+  sb: SupabaseClient,
+  dados: {
+    subscriptionId: string
+    interventionId: string
+    arquivo: File
+    tipo: TipoDocumento
+    titulo: string
+    codigo?: string
+    emitidoEm?: string
+    observacao?: string
+  },
+): Promise<{ erro: string | null }> {
+  const caminho = `${dados.subscriptionId}/${dados.interventionId}/${Date.now()}-${nomeSeguro(dados.arquivo.name)}`
+
+  const { error: erroUpload } = await sb.storage
+    .from(BUCKET_DOCS)
+    .upload(caminho, dados.arquivo, { upsert: false })
+  if (erroUpload) return { erro: 'Falha ao enviar o arquivo: ' + erroUpload.message }
+
+  const { error: erroLinha } = await sb.from('intervention_documents').insert({
+    subscription_id: dados.subscriptionId,
+    intervention_id: dados.interventionId,
+    tipo: dados.tipo,
+    titulo: dados.titulo,
+    codigo: dados.codigo || null,
+    emitido_em: dados.emitidoEm || null,
+    observacao: dados.observacao || null,
+    arquivo_path: caminho,
+    arquivo_nome: dados.arquivo.name,
+    arquivo_bytes: dados.arquivo.size,
+  })
+
+  if (erroLinha) {
+    // nao deixa arquivo orfao no bucket
+    await sb.storage.from(BUCKET_DOCS).remove([caminho])
+    return { erro: 'Arquivo enviado, mas o registro falhou: ' + erroLinha.message }
+  }
+  return { erro: null }
+}
+
+/** Link temporario para abrir o arquivo. O bucket e privado. */
+export async function abrirDocumento(sb: SupabaseClient, doc: InterventionDocument): Promise<string | null> {
+  if (!doc.arquivo_path) return null
+  const { data } = await sb.storage.from(BUCKET_DOCS).createSignedUrl(doc.arquivo_path, 60)
+  return data?.signedUrl || null
+}
+
+export async function removerDocumento(sb: SupabaseClient, doc: InterventionDocument) {
+  if (doc.arquivo_path) await sb.storage.from(BUCKET_DOCS).remove([doc.arquivo_path])
+  return sb.from('intervention_documents').delete().eq('id', doc.id)
+}
+
+export function tamanhoLegivel(bytes?: number | null): string {
+  if (!bytes && bytes !== 0) return '--'
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+}
