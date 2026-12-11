@@ -4,6 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import Image from 'next/image'
 import InstallButton from './InstallButton'
+import { TENANT_KEY } from '@/lib/useAuth'
 
 const icoBurger = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
 
@@ -48,10 +49,32 @@ export default function Sidebar({
   const initials = email ? email.slice(0,2).toUpperCase() : 'OS'
   const [open, setOpen] = useState(false)
   const [impersonating, setImpersonating] = useState<string|null>(null)
+  const [tenants, setTenants] = useState<{id:string; company_name:string|null}[]>([])
+  const [tenantAtual, setTenantAtual] = useState<string>('')
 
   useEffect(() => {
     setImpersonating(sessionStorage.getItem('impersonating'))
   }, [])
+
+  // Para o admin o RLS devolve varios tenants. Sem escolha explicita o app
+  // caia num cliente arbitrario, por isso o seletor abaixo.
+  useEffect(() => {
+    if (!isAdmin) return
+    supabase.from('subscriptions').select('id, company_name').order('company_name')
+      .then(({ data }) => {
+        const linhas = data || []
+        setTenants(linhas)
+        const guardado = localStorage.getItem(TENANT_KEY)
+        const valido = guardado && linhas.some(t => t.id === guardado)
+        setTenantAtual(valido ? guardado! : '')
+      })
+  }, [isAdmin])
+
+  function trocarTenant(id: string) {
+    if (id) localStorage.setItem(TENANT_KEY, id)
+    else localStorage.removeItem(TENANT_KEY)
+    window.location.reload()
+  }
 
   async function logout() {
     sessionStorage.removeItem('impersonating')
@@ -78,6 +101,25 @@ export default function Sidebar({
           {company && <span className="logo-sub">{company}</span>}
         </div>
       </div>
+
+      {isAdmin && tenants.length > 1 && (
+        <div style={{margin:'0 12px 12px'}}>
+          <label style={{display:'block', fontSize:'10px', textTransform:'uppercase', letterSpacing:'.05em', color:'var(--text-dim)', marginBottom:'5px'}}>
+            Cliente
+          </label>
+          <select
+            className="input select"
+            style={{width:'100%', fontSize:'12px', padding:'6px 8px'}}
+            value={tenantAtual}
+            onChange={e => trocarTenant(e.target.value)}
+          >
+            <option value="">Minha conta</option>
+            {tenants.map(t => (
+              <option key={t.id} value={t.id}>{t.company_name || t.id}</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {impersonating && (
         <div style={{margin:'0 12px 12px', padding:'8px 10px', background:'rgba(217,119,6,.12)', border:'1px solid rgba(217,119,6,.3)', borderRadius:'8px', fontSize:'11px', color:'#d97706', lineHeight:1.4}}>
