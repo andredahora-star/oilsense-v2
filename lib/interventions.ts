@@ -515,3 +515,88 @@ export async function criarIntervencao(
 
   return { id, erro: null }
 }
+
+
+
+// ---------------------------------------------------------------------
+// Ficha do ativo
+//
+// Uma maquina, uma pagina: identificacao, historico de intervencoes,
+// serie de ensaios e todo documento ja anexado — de qualquer visita.
+// O historico pertence ao numero de serie, nao a posicao no parque.
+// ---------------------------------------------------------------------
+
+export interface Transformer {
+  id: string
+  subscription_id: string
+  identificacao: string | null
+  numero_serie: string | null
+  circuito: string | null
+  fabricante: string | null
+  potencia_kva: number | null
+  tensao_kv: string | null
+  localizacao: string | null
+  status: string | null
+  health_score: number | null
+}
+
+export interface LabAnalysis {
+  id: string
+  data_coleta: string | null
+  numero_laudo: string | null
+  laboratorio: string | null
+  oil_type: string | null
+  oil_quality_status: string | null
+  faixa: Faixa | null
+  rigidez_kv: number | null
+  agua_ppm: number | null
+  saturacao_agua_pct: number | null
+  acidez_mg_koh: number | null
+  ponto_combustao_c: number | null
+  intervention_id: string | null
+}
+
+export interface FichaDoAtivo {
+  transformador: Transformer | null
+  intervencoes: Intervention[]
+  analises: LabAnalysis[]
+  documentos: InterventionDocument[]
+}
+
+export async function getFichaDoAtivo(sb: SupabaseClient, transformerId: string): Promise<FichaDoAtivo> {
+  const [{ data: t }, { data: ints }, { data: ans }] = await Promise.all([
+    sb.from('transformers').select('*').eq('id', transformerId).limit(1),
+    sb.from('interventions').select('*').eq('transformer_id', transformerId)
+      .order('programada_para', { ascending: false, nullsFirst: false }),
+    sb.from('lab_analyses').select('*').eq('transformer_id', transformerId)
+      .order('data_coleta', { ascending: true, nullsFirst: false }),
+  ])
+
+  const intervencoes = (ints || []) as Intervention[]
+  let documentos: InterventionDocument[] = []
+  if (intervencoes.length > 0) {
+    const { data: docs } = await sb
+      .from('intervention_documents')
+      .select('*')
+      .in('intervention_id', intervencoes.map(i => i.id))
+      .order('emitido_em', { ascending: false, nullsFirst: false })
+    documentos = (docs || []) as InterventionDocument[]
+  }
+
+  return {
+    transformador: (t && t[0] ? t[0] : null) as Transformer | null,
+    intervencoes,
+    analises: (ans || []) as LabAnalysis[],
+    documentos,
+  }
+}
+
+/** Verdadeiro quando o valor furou o limite do fluido daquele transformador. */
+export function foraDoLimite(a: LabAnalysis, campo: 'rigidez' | 'saturacao' | 'acidez' | 'combustao'): boolean {
+  const L = limitesPara(a.oil_type)
+  if (campo === 'rigidez')   return a.rigidez_kv != null && a.rigidez_kv < L.rigidez_kv
+  if (campo === 'saturacao') return a.saturacao_agua_pct != null && a.saturacao_agua_pct > L.saturacao_pct
+  if (campo === 'acidez')    return a.acidez_mg_koh != null && a.acidez_mg_koh > L.acidez_mgkoh
+  if (campo === 'combustao') return L.combustao_c != null && a.ponto_combustao_c != null && a.ponto_combustao_c < L.combustao_c
+  return false
+}
