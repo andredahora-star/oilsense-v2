@@ -1,0 +1,248 @@
+// Camada de dados das intervencoes de campo.
+//
+// O ciclo tem dois trilhos que correm em paralelo: a execucao em campo e o
+// ciclo do fluido. Nao ha maquina de estados rigida — o que se garante e que
+// toda mudanca fica registrada com data, em intervention_state_events.
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+export const ESTADOS = [
+  'programado',
+  'liberado',
+  'em_execucao',
+  'reparo_em_cura',
+  'estanqueidade_aprovada',
+  'devolvido',
+  'amostra_em_laboratorio',
+  'laudo_recebido',
+  'classificado',
+  'dossie_fechado',
+] as const
+
+export type Estado = (typeof ESTADOS)[number]
+
+/** Estado so da tela: a view fleet_status devolve isto para a maquina que
+ *  ainda nao teve nenhuma intervencao. Nunca e gravado em interventions. */
+export const NAO_PROGRAMADO = 'nao_programado' as const
+export type EstadoPainel = Estado | typeof NAO_PROGRAMADO
+
+export const ESTADO_LABEL: Record<EstadoPainel, string> = {
+  nao_programado: 'Nao programado',
+  programado: 'Programado',
+  liberado: 'Liberado',
+  em_execucao: 'Em execucao',
+  reparo_em_cura: 'Reparo em cura',
+  estanqueidade_aprovada: 'Estanqueidade aprovada',
+  devolvido: 'Devolvido',
+  amostra_em_laboratorio: 'Amostra em laboratorio',
+  laudo_recebido: 'Laudo recebido',
+  classificado: 'Classificado',
+  dossie_fechado: 'Dossie fechado',
+}
+
+/** Quem move cada estado adiante — a coluna "responsavel" do painel. */
+export const ESTADO_DONO: Record<EstadoPainel, 'CONTRATANTE' | 'H-END' | 'OilSense'> = {
+  nao_programado: 'CONTRATANTE',
+  programado: 'CONTRATANTE',
+  liberado: 'CONTRATANTE',
+  em_execucao: 'H-END',
+  reparo_em_cura: 'OilSense',
+  estanqueidade_aprovada: 'OilSense',
+  devolvido: 'H-END',
+  amostra_em_laboratorio: 'OilSense',
+  laudo_recebido: 'OilSense',
+  classificado: 'OilSense',
+  dossie_fechado: 'OilSense',
+}
+
+/** Em que ponto do ciclo cada estado esta — define a cor na tela. */
+export function faseDoEstado(estado?: string | null): 'parado' | 'campo' | 'laboratorio' | 'fechado' {
+  if (estado === 'dossie_fechado') return 'fechado'
+  if (estado === 'amostra_em_laboratorio' || estado === 'laudo_recebido' || estado === 'classificado') {
+    return 'laboratorio'
+  }
+  if (!estado || estado === NAO_PROGRAMADO || estado === 'programado' || estado === 'liberado') return 'parado'
+  return 'campo'
+}
+
+export const COR_FASE: Record<ReturnType<typeof faseDoEstado>, string> = {
+  parado: '#cbd5e1',
+  campo: '#d97706',
+  laboratorio: '#2563eb',
+  fechado: '#0d9488',
+}
+
+export type Faixa = 'segue' | 'tratar' | 'substituir'
+
+export const FAIXA_LABEL: Record<Faixa, string> = {
+  segue: 'Faixa 1 - Segue',
+  tratar: 'Faixa 2 - Tratar',
+  substituir: 'Faixa 3 - Substituir',
+}
+
+export const FAIXA_BADGE: Record<Faixa, string> = {
+  segue: 'badge-normal',
+  tratar: 'badge-atencao',
+  substituir: 'badge-critico',
+}
+
+/**
+ * Limites do fluido. Os de ester vegetal NAO sao os de oleo mineral:
+ * agua se le como saturacao relativa (NBR 15422, IEEE C57.147) e o DGA
+ * se interpreta pela IEEE C57.155.
+ */
+export const LIMITES = {
+  vegetal: { rigidez_kv: 35, saturacao_pct: 30, acidez_mgkoh: 0.3, combustao_c: 300 },
+  mineral: { rigidez_kv: 40, saturacao_pct: 20, acidez_mgkoh: 0.15, combustao_c: null as number | null },
+}
+
+export function limitesPara(oilType?: string | null) {
+  const vegetal = (oilType || '').toLowerCase().includes('veget') ||
+                  (oilType || '').toLowerCase().includes('ester')
+  return vegetal ? LIMITES.vegetal : LIMITES.mineral
+}
+
+export interface FleetRow {
+  transformer_id: string
+  subscription_id: string
+  numero_serie: string | null
+  identificacao: string | null
+  circuito: string | null
+  fabricante: string | null
+  localizacao: string | null
+  health_score: number | null
+  intervention_id: string | null
+  intervention_codigo: string | null
+  tag_wtg: string | null
+  estado: EstadoPainel
+  estado_em: string | null
+  programada_para: string | null
+  ultima_faixa: Faixa | null
+  ultima_coleta: string | null
+  oil_type: string | null
+  pontos_estancados: number
+}
+
+export interface Intervention {
+  id: string
+  subscription_id: string
+  transformer_id: string
+  codigo: string
+  parque: string | null
+  tag_wtg: string
+  estado: Estado
+  estado_em: string
+  programada_para: string | null
+  iniciada_em: string | null
+  concluida_em: string | null
+  numero_pt: string | null
+  equipe: string[]
+  rdo_numero: string | null
+  observacoes: string | null
+}
+
+export interface ChecklistItem {
+  id: string
+  item: string
+  bloco: string
+  pergunta: string
+  resposta: 'sim' | 'nao' | 'nao_aplicavel' | null
+  observacao: string | null
+  respondido_em: string | null
+}
+
+export interface Repair {
+  id: string
+  local: string
+  descricao: string | null
+  metodo: string
+  curado_em: string | null
+  estanqueidade_ok: boolean | null
+  estanqueidade_em: string | null
+  reinspecionar_ate: string | null
+  fotos: string[]
+}
+
+export interface StateEvent {
+  id: string
+  de: string | null
+  para: string
+  mudou_em: string
+  nota: string | null
+}
+
+export async function getFleetStatus(sb: SupabaseClient, subId: string): Promise<FleetRow[]> {
+  const { data } = await sb
+    .from('fleet_status')
+    .select('*')
+    .eq('subscription_id', subId)
+  return ((data || []) as FleetRow[]).sort(comparaTag)
+}
+
+export async function getIntervention(sb: SupabaseClient, id: string) {
+  const [{ data: intervencao }, { data: checklist }, { data: reparos }, { data: eventos }] =
+    await Promise.all([
+      sb.from('interventions').select('*').eq('id', id).limit(1),
+      sb.from('intervention_checklist').select('*').eq('intervention_id', id).order('item'),
+      sb.from('intervention_repairs').select('*').eq('intervention_id', id),
+      sb.from('intervention_state_events').select('*').eq('intervention_id', id).order('mudou_em'),
+    ])
+
+  return {
+    intervencao: (intervencao && intervencao[0] ? intervencao[0] : null) as Intervention | null,
+    checklist: (checklist || []) as ChecklistItem[],
+    reparos: (reparos || []) as Repair[],
+    eventos: (eventos || []) as StateEvent[],
+  }
+}
+
+export async function setEstado(sb: SupabaseClient, id: string, estado: Estado) {
+  // A data da mudanca e a trilha em intervention_state_events sao gravadas
+  // pelo trigger no banco — nao mandar nada disso daqui.
+  return sb.from('interventions').update({ estado }).eq('id', id)
+}
+
+export async function responderChecklist(
+  sb: SupabaseClient,
+  itemId: string,
+  resposta: ChecklistItem['resposta'],
+  observacao?: string,
+) {
+  return sb
+    .from('intervention_checklist')
+    .update({ resposta, observacao: observacao ?? null, respondido_em: new Date().toISOString() })
+    .eq('id', itemId)
+}
+
+/** Ordem dos circuitos como estao no mapa do site, nao alfabetica. */
+export const ORDEM_CIRCUITOS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'XV', 'XVI', 'XVIII', 'XXI']
+
+export function ordemCircuito(circuito?: string | null): number {
+  const i = ORDEM_CIRCUITOS.indexOf(circuito || '')
+  return i === -1 ? 99 : i
+}
+
+function comparaTag(a: FleetRow, b: FleetRow): number {
+  const porCircuito = ordemCircuito(a.circuito) - ordemCircuito(b.circuito)
+  if (porCircuito !== 0) return porCircuito
+  return String(a.identificacao || '').localeCompare(String(b.identificacao || ''), 'pt-BR', { numeric: true })
+}
+
+export function agruparPorCircuito(frota: FleetRow[]): { circuito: string; maquinas: FleetRow[] }[] {
+  const mapa = new Map<string, FleetRow[]>()
+  for (const m of frota) {
+    const chave = m.circuito || 'Sem circuito'
+    if (!mapa.has(chave)) mapa.set(chave, [])
+    mapa.get(chave)!.push(m)
+  }
+  const grupos: { circuito: string; maquinas: FleetRow[] }[] = []
+  mapa.forEach((maquinas, circuito) => grupos.push({ circuito, maquinas }))
+  return grupos.sort((a, b) => ordemCircuito(a.circuito) - ordemCircuito(b.circuito))
+}
+
+export function dataCurta(valor?: string | null): string {
+  if (!valor) return '--'
+  const d = new Date(valor)
+  if (isNaN(d.getTime())) return String(valor)
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
