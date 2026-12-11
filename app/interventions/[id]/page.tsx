@@ -58,10 +58,14 @@ export default function InterventionDetail({ params }: { params: { id: string } 
   }
 
   async function subirDocumento() {
-    if (!arquivo || !subId) { setErro('Escolha um arquivo antes de enviar.'); return }
+    if (!arquivo) { setErro('Escolha um arquivo antes de enviar.'); return }
+    if (!intervencao) return
     setEnviando(true); setErro('')
+    // O dono do arquivo e a intervencao, nao o tenant que esta selecionado
+    // na barra lateral — senao um admin com outro cliente aberto gravaria
+    // na pasta errada e o RLS barraria o registro.
     const { erro: falha } = await enviarDocumento(supabase, {
-      subscriptionId: subId,
+      subscriptionId: intervencao.subscription_id,
       interventionId: params.id,
       arquivo,
       tipo: docTipo,
