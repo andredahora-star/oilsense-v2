@@ -63,7 +63,7 @@ export default function Assets() {
             const score = t.health_score || 0
             const color = scoreColor(score)
             return (
-              <div key={t.id} className="row-item" onClick={() => router.push('/analyses?transformer=' + t.id)}>
+              <div key={t.id} className="row-item" onClick={() => router.push('/assets/' + t.id)}>
                 <div style={{width:'40px',height:'40px',borderRadius:'10px',background:'rgba(59,130,246,.08)',border:'1px solid rgba(59,130,246,.15)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
                   <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M8 2L14 5.5V10.5L8 14L2 10.5V5.5L8 2Z" stroke="#3b82f6" strokeWidth="1.5" strokeLinejoin="round"/><circle cx="8" cy="8" r="2" fill="#3b82f6" opacity=".6"/></svg>
                 </div>
