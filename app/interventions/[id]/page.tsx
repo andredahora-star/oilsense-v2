@@ -6,7 +6,10 @@ import Sidebar from '@/components/Sidebar'
 import {
   getIntervention, setEstado, responderChecklist,
   ESTADOS, ESTADO_LABEL, ESTADO_DONO, faseDoEstado, COR_FASE, dataCurta,
+  listarDocumentos, enviarDocumento, abrirDocumento, removerDocumento,
+  TIPOS_DOCUMENTO, TIPO_DOCUMENTO_LABEL, tamanhoLegivel,
   type Estado, type Intervention, type ChecklistItem, type Repair, type StateEvent,
+  type InterventionDocument, type TipoDocumento,
 } from '@/lib/interventions'
 
 export default function InterventionDetail({ params }: { params: { id: string } }) {
@@ -15,6 +18,13 @@ export default function InterventionDetail({ params }: { params: { id: string } 
   const [checklist, setChecklist] = useState<ChecklistItem[]>([])
   const [reparos, setReparos] = useState<Repair[]>([])
   const [eventos, setEventos] = useState<StateEvent[]>([])
+  const [documentos, setDocumentos] = useState<InterventionDocument[]>([])
+  const [arquivo, setArquivo] = useState<File|null>(null)
+  const [docTipo, setDocTipo] = useState<TipoDocumento>('relatorio_tecnico')
+  const [docTitulo, setDocTitulo] = useState('')
+  const [docCodigo, setDocCodigo] = useState('')
+  const [docData, setDocData] = useState('')
+  const [enviando, setEnviando] = useState(false)
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
@@ -26,6 +36,7 @@ export default function InterventionDetail({ params }: { params: { id: string } 
     setChecklist(r.checklist)
     setReparos(r.reparos)
     setEventos(r.eventos)
+    setDocumentos(await listarDocumentos(supabase, params.id))
     setCarregando(false)
   }
 
@@ -43,6 +54,37 @@ export default function InterventionDetail({ params }: { params: { id: string } 
     setErro('')
     const { error } = await responderChecklist(supabase, item.id, resposta, item.observacao || undefined)
     if (error) setErro('Nao foi possivel salvar a resposta: ' + error.message)
+    await recarregar()
+  }
+
+  async function subirDocumento() {
+    if (!arquivo || !subId) { setErro('Escolha um arquivo antes de enviar.'); return }
+    setEnviando(true); setErro('')
+    const { erro: falha } = await enviarDocumento(supabase, {
+      subscriptionId: subId,
+      interventionId: params.id,
+      arquivo,
+      tipo: docTipo,
+      titulo: docTitulo.trim() || arquivo.name,
+      codigo: docCodigo.trim(),
+      emitidoEm: docData || undefined,
+    })
+    if (falha) setErro(falha)
+    else { setArquivo(null); setDocTitulo(''); setDocCodigo(''); setDocData('') }
+    await recarregar()
+    setEnviando(false)
+  }
+
+  async function verDocumento(doc: InterventionDocument) {
+    const url = await abrirDocumento(supabase, doc)
+    if (url) window.open(url, '_blank', 'noopener')
+    else setErro('Nao foi possivel abrir o arquivo.')
+  }
+
+  async function apagarDocumento(doc: InterventionDocument) {
+    setErro('')
+    const { error } = await removerDocumento(supabase, doc)
+    if (error) setErro('Nao foi possivel remover: ' + error.message)
     await recarregar()
   }
 
@@ -241,6 +283,69 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+
+          {/* Documentos */}
+          <div className="card" style={{padding:'18px', marginTop:'20px'}}>
+            <div style={{fontSize:'13px', fontWeight:600, marginBottom:'2px'}}>Documentos</div>
+            <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'14px'}}>
+              RDO, laudos, relatorios, ART, certificados e fotos desta intervencao. Os arquivos ficam
+              privados ao cliente.
+            </div>
+
+            <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(170px, 1fr))', gap:'10px', marginBottom:'12px'}}>
+              <div>
+                <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Arquivo</div>
+                <input
+                  type="file"
+                  className="input"
+                  style={{padding:'7px'}}
+                  onChange={e => setArquivo(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
+                />
+              </div>
+              <div>
+                <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Tipo</div>
+                <select className="input select" value={docTipo} onChange={e => setDocTipo(e.target.value as TipoDocumento)}>
+                  {TIPOS_DOCUMENTO.map(t => <option key={t} value={t}>{TIPO_DOCUMENTO_LABEL[t]}</option>)}
+                </select>
+              </div>
+              <div>
+                <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Titulo</div>
+                <input className="input" value={docTitulo} onChange={e => setDocTitulo(e.target.value)} placeholder="Opcional - usa o nome do arquivo" />
+              </div>
+              <div>
+                <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Codigo</div>
+                <input className="input" value={docCodigo} onChange={e => setDocCodigo(e.target.value)} placeholder="MD-OS-CL-001" />
+              </div>
+              <div>
+                <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Emitido em</div>
+                <input type="date" className="input" value={docData} onChange={e => setDocData(e.target.value)} />
+              </div>
+            </div>
+
+            <button className="btn btn-primary btn-sm" disabled={enviando || !arquivo} onClick={subirDocumento}>
+              {enviando ? 'Enviando...' : 'Enviar documento'}
+            </button>
+
+            <div style={{marginTop:'18px'}}>
+              {documentos.length === 0 ? (
+                <div style={{fontSize:'12px', color:'var(--text-muted)'}}>Nenhum documento anexado ainda.</div>
+              ) : documentos.map(d => (
+                <div key={d.id} className="row-item" style={{cursor:'default'}}>
+                  <div style={{flex:1, minWidth:0}}>
+                    <div style={{fontSize:'12px', fontWeight:600}}>{d.titulo}</div>
+                    <div style={{fontSize:'11px', color:'var(--text-muted)'}}>
+                      {TIPO_DOCUMENTO_LABEL[d.tipo] || d.tipo}
+                      {d.codigo ? ' - ' + d.codigo : ''}
+                      {d.emitido_em ? ' - ' + dataCurta(d.emitido_em) : ''}
+                      {' - '}{tamanhoLegivel(d.arquivo_bytes)}
+                    </div>
+                  </div>
+                  <button className="btn btn-secondary btn-sm" onClick={() => verDocumento(d)}>Abrir</button>
+                  <button className="btn btn-danger btn-sm" onClick={() => apagarDocumento(d)}>Remover</button>
+                </div>
+              ))}
             </div>
           </div>
         </div>
