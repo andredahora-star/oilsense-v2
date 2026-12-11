@@ -4,7 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import Image from 'next/image'
 import InstallButton from './InstallButton'
-import { TENANT_KEY } from '@/lib/useAuth'
+import { TENANT_KEY, resolverTenant, type Modulos } from '@/lib/useAuth'
 
 const icoBurger = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
 
@@ -28,7 +28,7 @@ const NAV = [
   { href:'/dashboard', label:'Dashboard',          ico:icoDash },
   { href:'/assets',    label:'Transformadores',    ico:icoAssets },
   { href:'/analyses',  label:'Analises',           ico:icoAnal },
-  { href:'/gearboxes', label:'Redutores',          ico:icoGear },
+  { href:'/gearboxes', label:'Redutores',          ico:icoGear, mod:'redutores' },
   { href:'/alerts',    label:'Alertas',            ico:icoAlert },
   { href:'/orders',    label:'Ordens de Servico',  ico:icoOS },
   { href:'/interventions', label:'Intervencoes',  ico:icoInterv },
@@ -36,7 +36,7 @@ const NAV = [
 
 const NAV2 = [
   { href:'/import', label:'Importar Laudos (Transformador)', ico:icoImport },
-  { href:'/lube-import', label:'Importar Laudos (Redutor)', ico:icoImport },
+  { href:'/lube-import', label:'Importar Laudos (Redutor)', ico:icoImport, mod:'redutores' },
 ]
 
 export default function Sidebar({
@@ -50,6 +50,7 @@ export default function Sidebar({
   const [open, setOpen] = useState(false)
   const [impersonating, setImpersonating] = useState<string|null>(null)
   const [tenants, setTenants] = useState<{id:string; company_name:string|null}[]>([])
+  const [modulos, setModulos] = useState<Modulos>({})
   const [tenantAtual, setTenantAtual] = useState<string>('')
 
   useEffect(() => {
@@ -57,18 +58,20 @@ export default function Sidebar({
   }, [])
 
   // Para o admin o RLS devolve varios tenants. Sem escolha explicita o app
-  // caia num cliente arbitrario, por isso o seletor abaixo.
+  // caia num cliente arbitrario, por isso o seletor abaixo. O mesmo
+  // resolvedor diz quais modulos o cliente enxerga.
   useEffect(() => {
-    if (!isAdmin) return
-    supabase.from('subscriptions').select('id, company_name').order('company_name')
-      .then(({ data }) => {
-        const linhas = data || []
-        setTenants(linhas)
-        const guardado = localStorage.getItem(TENANT_KEY)
-        const valido = guardado && linhas.some(t => t.id === guardado)
-        setTenantAtual(valido ? guardado! : '')
-      })
-  }, [isAdmin])
+    resolverTenant(supabase).then(({ tenant, todos }) => {
+      setTenants(todos)
+      setModulos(tenant ? tenant.modulos : {})
+      const guardado = localStorage.getItem(TENANT_KEY)
+      const valido = guardado && todos.some(t => t.id === guardado)
+      setTenantAtual(valido ? guardado! : '')
+    })
+  }, [])
+
+  const visivel = (item: { mod?: string }) =>
+    !item.mod || (modulos as any)[item.mod] !== false
 
   function trocarTenant(id: string) {
     if (id) localStorage.setItem(TENANT_KEY, id)
@@ -130,7 +133,7 @@ export default function Sidebar({
       )}
 
       <nav className="sidebar-nav">
-        {NAV.map(item => {
+        {NAV.filter(visivel).map(item => {
           const active = path === item.href || path.startsWith(item.href + '/')
           return (
             <button key={item.href} className={'nav-item' + (active ? ' active' : '')} onClick={()=>go(item.href)}>
@@ -144,7 +147,7 @@ export default function Sidebar({
         })}
 
         <div className="nav-section-label">Ferramentas</div>
-        {NAV2.map(item => {
+        {NAV2.filter(visivel).map(item => {
           const active = path === item.href
           return (
             <button key={item.href} className={'nav-item' + (active ? ' active' : '')} onClick={()=>go(item.href)}>
