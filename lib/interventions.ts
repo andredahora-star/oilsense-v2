@@ -242,6 +242,12 @@ export function agruparPorCircuito(frota: FleetRow[]): { circuito: string; maqui
 
 export function dataCurta(valor?: string | null): string {
   if (!valor) return '--'
+  // O banco devolve 'YYYY-MM-DD' ou 'YYYY-MM-DDTHH:MM:SS+00'. Passar isso por
+  // new Date() e formatar no fuso local empurra a meia-noite UTC para o dia
+  // anterior no Brasil — e a tela passaria a discordar dos documentos. Por
+  // isso a parte da data e lida direto, sem conversao de fuso.
+  const m = String(valor).match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`
   const d = new Date(valor)
   if (isNaN(d.getTime())) return String(valor)
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
