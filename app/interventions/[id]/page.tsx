@@ -27,7 +27,7 @@ export default function InterventionDetail({ params }: { params: { id: string } 
   const [docCodigo, setDocCodigo] = useState('')
   const [docData, setDocData] = useState('')
   const [enviando, setEnviando] = useState(false)
-  const [condicionais, setCondicionais] = useState<ChecklistTemplate[]>([])
+  const [modelos, setModelos] = useState<ChecklistTemplate[]>([])
   const [condEscolhido, setCondEscolhido] = useState('')
   const [aplicando, setAplicando] = useState(false)
   const [carregando, setCarregando] = useState(true)
@@ -42,7 +42,7 @@ export default function InterventionDetail({ params }: { params: { id: string } 
     setReparos(r.reparos)
     setEventos(r.eventos)
     setDocumentos(await listarDocumentos(supabase, params.id))
-    setCondicionais(await listarTemplates(supabase, 'condicional'))
+    setModelos(await listarTemplates(supabase))
     setCarregando(false)
   }
 
@@ -63,10 +63,12 @@ export default function InterventionDetail({ params }: { params: { id: string } 
     await recarregar()
   }
 
-  async function acrescentarCondicional() {
-    if (!condEscolhido) { setErro('Escolha o achado antes de acrescentar.'); return }
+  async function acrescentarModelo() {
+    if (!condEscolhido) { setErro('Escolha o checklist antes de acrescentar.'); return }
+    const modelo = modelos.find(m => m.id === condEscolhido)
+    if (!modelo) { setErro('Modelo nao encontrado.'); return }
     setAplicando(true); setErro('')
-    const { erro: falha } = await aplicarTemplate(supabase, params.id, condEscolhido, 'condicional')
+    const { erro: falha } = await aplicarTemplate(supabase, params.id, modelo.id, modelo.tipo)
     if (falha) setErro('Nao foi possivel acrescentar: ' + falha)
     else setCondEscolhido('')
     await recarregar()
@@ -258,11 +260,11 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                 <div style={{fontSize:'12px', color:'var(--text-muted)'}}>Sem itens de checklist.</div>
               )}
 
-              {condicionais.length > 0 && (
+              {modelos.length > 0 && (
                 <div style={{borderTop:'1px solid var(--border)', paddingTop:'14px', marginTop:'4px'}}>
                   <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'8px'}}>
-                    Achado em campo? Acrescente o bloco correspondente. O que nao foi encontrado
-                    nao entra — e a ausencia tambem fica registrada.
+                    Acrescente o checklist da inspecao contratada, ou o bloco de um achado de campo.
+                    O que nao foi encontrado nao entra — e a ausencia tambem fica registrada.
                   </div>
                   <div style={{display:'flex', gap:'8px', flexWrap:'wrap'}}>
                     <select
@@ -271,10 +273,19 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                       value={condEscolhido}
                       onChange={e => setCondEscolhido(e.target.value)}
                     >
-                      <option value="">Escolha o achado...</option>
-                      {condicionais.map(t => <option key={t.id} value={t.id}>{t.nome}</option>)}
+                      <option value="">Escolha o checklist...</option>
+                      <optgroup label="Inspecao contratada">
+                        {modelos.filter(t => t.tipo === 'base').map(t => (
+                          <option key={t.id} value={t.id}>{t.codigo} {t.revisao} - {t.nome}</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Achado em campo">
+                        {modelos.filter(t => t.tipo === 'condicional').map(t => (
+                          <option key={t.id} value={t.id}>{t.nome}</option>
+                        ))}
+                      </optgroup>
                     </select>
-                    <button className="btn btn-secondary btn-sm" disabled={aplicando} onClick={acrescentarCondicional}>
+                    <button className="btn btn-secondary btn-sm" disabled={aplicando} onClick={acrescentarModelo}>
                       {aplicando ? 'Acrescentando...' : 'Acrescentar'}
                     </button>
                   </div>
