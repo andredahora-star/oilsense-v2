@@ -6,6 +6,7 @@ import Sidebar from '@/components/Sidebar'
 import {
   getFleetStatus, agruparPorCircuito, faseDoEstado, COR_FASE,
   ESTADO_LABEL, ESTADO_DONO, FAIXA_LABEL, FAIXA_BADGE, dataCurta,
+  criarIntervencao,
   type FleetRow,
 } from '@/lib/interventions'
 
@@ -15,6 +16,13 @@ export default function Interventions() {
   const [search, setSearch] = useState('')
   const [filtro, setFiltro] = useState('todas')
   const [carregando, setCarregando] = useState(true)
+  const [abrindo, setAbrindo] = useState(false)
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState('')
+  const [novaTag, setNovaTag] = useState('')
+  const [novaData, setNovaData] = useState('')
+  const [novaEquipe, setNovaEquipe] = useState('')
+  const [novaPt, setNovaPt] = useState('')
   const router = useRouter()
 
   useEffect(() => {
@@ -39,6 +47,25 @@ export default function Interventions() {
     return true
   })
 
+  async function abrirIntervencao() {
+    const maquina = frota.find(m => m.identificacao === novaTag)
+    if (!maquina) { setErro('Escolha o aerogerador.'); return }
+    if (!novaData) { setErro('Informe a data programada.'); return }
+    setSalvando(true); setErro('')
+    const { id, erro: falha } = await criarIntervencao(supabase, {
+      subscriptionId: maquina.subscription_id,
+      transformerId: maquina.transformer_id,
+      tag: maquina.identificacao || '',
+      parque: maquina.localizacao,
+      programadaPara: novaData,
+      equipe: novaEquipe.split(',').map(x => x.trim()).filter(Boolean),
+      numeroPt: novaPt.trim(),
+    })
+    setSalvando(false)
+    if (falha || !id) { setErro(falha || 'Falha ao abrir.'); return }
+    router.push('/interventions/' + id)
+  }
+
   return (
     <div className="app-layout">
       <Sidebar email={user?.email} company={company} isAdmin={isAdmin} alertCount={alertCount} />
@@ -53,9 +80,53 @@ export default function Interventions() {
                 : ' - nenhum em programa ainda'}
             </p>
           </div>
+          <button className="btn btn-primary btn-sm" onClick={() => { setAbrindo(!abrindo); setErro('') }}>
+            {abrindo ? 'Cancelar' : 'Nova intervencao'}
+          </button>
         </header>
 
         <div className="page-body">
+          {abrindo && (
+            <div className="card" style={{padding:'18px', marginBottom:'20px'}}>
+              <div style={{fontSize:'13px', fontWeight:600, marginBottom:'2px'}}>Abrir intervencao</div>
+              <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'14px'}}>
+                A intervencao nasce no estado programado e ja recebe o checklist do procedimento
+                PO-OS-CL-001. Os blocos condicionais entram depois, se o achado aparecer.
+              </div>
+
+              <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(180px, 1fr))', gap:'10px'}}>
+                <div>
+                  <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Aerogerador</div>
+                  <select className="input select" value={novaTag} onChange={e => setNovaTag(e.target.value)}>
+                    <option value="">Escolha...</option>
+                    {frota.map(m => (
+                      <option key={m.transformer_id} value={m.identificacao || ''}>{m.identificacao}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Data programada</div>
+                  <input type="date" className="input" value={novaData} onChange={e => setNovaData(e.target.value)} />
+                </div>
+                <div>
+                  <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Equipe</div>
+                  <input className="input" value={novaEquipe} onChange={e => setNovaEquipe(e.target.value)} placeholder="Nomes separados por virgula" />
+                </div>
+                <div>
+                  <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>PT (opcional)</div>
+                  <input className="input" value={novaPt} onChange={e => setNovaPt(e.target.value)} placeholder="PT-0000" />
+                </div>
+              </div>
+
+              <div style={{display:'flex', alignItems:'center', gap:'12px', marginTop:'14px', flexWrap:'wrap'}}>
+                <button className="btn btn-primary btn-sm" disabled={salvando} onClick={abrirIntervencao}>
+                  {salvando ? 'Abrindo...' : 'Abrir e aplicar checklist'}
+                </button>
+                {erro && <span style={{fontSize:'12px', color:'var(--red)'}}>{erro}</span>}
+              </div>
+            </div>
+          )}
+
           <div className="stat-grid" style={{marginBottom:'20px'}}>
             {[
               {l:'Aerogeradores', v:frota.length,          c:'var(--text)'},
