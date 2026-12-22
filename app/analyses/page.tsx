@@ -7,6 +7,8 @@ import TrendChart from '@/components/TrendChart'
 import AgentDuval from '@/components/AgentDuval'
 import DuvalChat from '@/components/DuvalChat'
 import { calcSeverity } from '@/lib/duvalBrain'
+import MapaDaFrota from '@/components/MapaDaFrota'
+import { getFleetStatus, FAIXA_LABEL, dataCurta, type FleetRow } from '@/lib/interventions'
 
 const GASES = ['H2', 'CH4', 'C2H2', 'C2H4', 'C2H6', 'CO', 'CO2', 'Furfural']
 const GAS_KEYS = ['h2', 'ch4', 'c2h2', 'c2h4', 'c2h6', 'co', 'co2', 'furfural']
@@ -21,11 +23,20 @@ const FQ_FIELDS: { key: string; label: string; unit: string; norm: string }[] = 
   { key: 'densidade', label: 'Densidade', unit: 'g/cm³', norm: 'NBR 7148' },
 ]
 
+// Cor do quadrado no mapa: a leitura do fluido, nao a fase da execucao.
+const COR_FAIXA: Record<string, string> = {
+  sem: 'rgba(148,163,184,.22)',
+  segue: '#10b981',
+  tratar: '#d97706',
+  substituir: '#dc2626',
+}
+
 function fmtDate(d?: string) { return d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '' }
 
 function List() {
   const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
   const [items, setItems] = useState<any[]>([])
+  const [frota, setFrota] = useState<FleetRow[]>([])
   const [trendGas, setTrendGas] = useState('h2')
   const params = useSearchParams()
   const tid = params.get('transformer')
@@ -36,6 +47,9 @@ function List() {
     let q = supabase.from('lab_analyses').select('*, transformers(identificacao,numero_serie,localizacao)').eq('subscription_id', subId).order('data_coleta', { ascending: true })
     if (tid) q = q.eq('transformer_id', tid)
     q.then(({ data }: any) => setItems(data || []))
+    // O mapa precisa da frota inteira, nao so das maquinas que ja tem laudo:
+    // o quadrado vazio e justamente a informacao que falta.
+    if (!tid) getFleetStatus(supabase, subId).then(setFrota)
   }, [subId, tid])
 
   if (loading) return <div className="loading-screen"><div className="spinner" /><span className="loading-text">Carregando...</span></div>
@@ -77,6 +91,32 @@ function List() {
         </header>
 
         <div className="page-body">
+          {/* Mapa por faixa do fluido. A lista abaixo e cronologica e responde
+              "o que chegou"; o mapa responde "como esta a frota", que e outra
+              pergunta e nao cabe numa sequencia. */}
+          {!tid && frota.length > 0 && (
+            <MapaDaFrota
+              frota={frota}
+              titulo="Frota por condicao do fluido"
+              explicacao={'A cor vem do ultimo laudo de cada aerogerador. Quadrado apagado e maquina ' +
+                          'sem laudo nenhum — e o que o ciclo 1 existe para preencher. Clique para ver ' +
+                          'as analises daquela maquina.'}
+              cor={m => COR_FAIXA[m.ultima_faixa || 'sem']}
+              rotulo={m => [
+                m.identificacao,
+                m.ultima_faixa ? FAIXA_LABEL[m.ultima_faixa] : 'sem laudo',
+                m.ultima_coleta ? 'coleta ' + dataCurta(m.ultima_coleta) : '',
+              ].filter(Boolean).join(' \u00b7 ')}
+              destacar={m => m.ultima_faixa === 'substituir'}
+              aoClicar={m => router.push('/analyses?transformer=' + m.transformer_id)}
+              legenda={[
+                { cor: COR_FAIXA.sem,        rotulo: 'Sem laudo' },
+                { cor: COR_FAIXA.segue,      rotulo: 'Segue em operacao' },
+                { cor: COR_FAIXA.tratar,     rotulo: 'Tratamento indicado' },
+                { cor: COR_FAIXA.substituir, rotulo: 'Substituicao do fluido' },
+              ]}
+            />
+          )}
           {items.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">&#9123;</div>
