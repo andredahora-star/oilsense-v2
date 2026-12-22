@@ -8,6 +8,9 @@ export default function Assets() {
   const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
   const [items, setItems] = useState<any[]>([])
   const [search, setSearch] = useState('')
+  // Clicar no contador de Atencao ou Critico filtra a lista por ele. Antes os
+  // cartoes eram so numero: mostravam que havia problema e nao levavam a ele.
+  const [statusFiltro, setStatusFiltro] = useState<string | null>(null)
   const router = useRouter()
 
   useEffect(() => {
@@ -18,9 +21,11 @@ export default function Assets() {
   if (loading) return <div className="loading-screen"><div className="spinner"/><span className="loading-text">Carregando...</span></div>
 
   const filtered = items.filter(t =>
-    (t.identificacao||'').toLowerCase().includes(search.toLowerCase()) ||
-    (t.numero_serie||'').toLowerCase().includes(search.toLowerCase()) ||
-    (t.localizacao||'').toLowerCase().includes(search.toLowerCase())
+    ((t.identificacao||'').toLowerCase().includes(search.toLowerCase()) ||
+     (t.numero_serie||'').toLowerCase().includes(search.toLowerCase()) ||
+     (t.localizacao||'').toLowerCase().includes(search.toLowerCase()))
+    && (statusFiltro === null
+        || (statusFiltro === 'sem' ? !t.status : t.status === statusFiltro))
   )
   const scoreColor = (s: number) => s >= 85 ? '#10b981' : s >= 70 ? '#fbbf24' : '#ef4444'
   const badgeClass = (s: string) => s === 'critico' ? 'badge-critico' : s === 'atencao' ? 'badge-atencao' : 'badge-normal'
@@ -40,17 +45,28 @@ export default function Assets() {
         <div className="page-body">
           <div className="stat-grid" style={{marginBottom:'20px'}}>
             {[
-              {l:'Total',     v:items.length, c:'var(--text)'},
-              {l:'Sem laudo', v:items.filter(t=>!t.status).length, c:'var(--text-muted)'},
-              {l:'Normal',    v:items.filter(t=>t.status==='normal').length,  c:'#10b981'},
-              {l:'Atencao',   v:items.filter(t=>t.status==='atencao').length, c:'#fbbf24'},
-              {l:'Critico',   v:items.filter(t=>t.status==='critico').length, c:'#ef4444'},
-            ].map(s => (
-              <div key={s.l} className="stat-card" style={{padding:'14px 18px'}}>
-                <div className="stat-value" style={{fontSize:'24px', color:s.c}}>{s.v}</div>
-                <div className="stat-label">{s.l}</div>
-              </div>
-            ))}
+              {l:'Total',     k:null,       v:items.length, c:'var(--text)'},
+              {l:'Sem laudo', k:'sem',      v:items.filter(t=>!t.status).length, c:'var(--text-muted)'},
+              {l:'Normal',    k:'normal',   v:items.filter(t=>t.status==='normal').length,  c:'#10b981'},
+              {l:'Atencao',   k:'atencao',  v:items.filter(t=>t.status==='atencao').length, c:'#fbbf24'},
+              {l:'Critico',   k:'critico',  v:items.filter(t=>t.status==='critico').length, c:'#ef4444'},
+            ].map(s => {
+              const ativo = statusFiltro === s.k
+              return (
+                <div
+                  key={s.l}
+                  className="stat-card"
+                  onClick={() => setStatusFiltro(ativo ? null : s.k)}
+                  title={s.k ? 'Mostrar so ' + s.l.toLowerCase() : 'Mostrar todos'}
+                  style={{padding:'14px 18px', cursor:'pointer',
+                          borderColor: ativo ? s.c : undefined,
+                          boxShadow: ativo ? 'inset 0 0 0 1px ' + s.c : undefined}}
+                >
+                  <div className="stat-value" style={{fontSize:'24px', color:s.c}}>{s.v}</div>
+                  <div className="stat-label">{s.l}</div>
+                </div>
+              )
+            })}
           </div>
           <div style={{marginBottom:'16px'}}>
             <input className="input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por identificacao, serie ou localizacao..." />
