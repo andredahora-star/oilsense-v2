@@ -80,7 +80,17 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
               {trafo.localizacao ? ' - ' + trafo.localizacao : ''}
             </p>
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={() => router.push('/assets')}>Voltar</button>
+          {/* A ficha e o ponto de encontro do ativo: daqui se chega as analises
+              dele e ao mapa da frota, sem passar pelo menu. */}
+          <div style={{display:'flex', gap:'8px', flexWrap:'wrap'}}>
+            <button className="btn btn-secondary btn-sm" onClick={() => router.push('/analyses?transformer=' + trafo.id)}>
+              Analises desta maquina
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => router.push('/interventions')}>
+              Mapa da frota
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => router.push('/assets')}>Voltar</button>
+          </div>
         </header>
 
         <div className="page-body">
