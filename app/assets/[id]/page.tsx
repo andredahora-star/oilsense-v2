@@ -228,6 +228,23 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
                 </table>
               </div>
             )}
+
+            {/* Parecer do laboratorio — transcrito, nunca reescrito. Fica
+                separado da leitura da plataforma de proposito: um foi assinado
+                por quem ensaiou a amostra, o outro e calculado aqui. */}
+            {analises.slice().reverse().filter(a => a.parecer_laboratorio).map(a => (
+              <div key={'p-' + a.id} style={{marginTop:'16px', paddingTop:'14px', borderTop:'1px solid var(--border)'}}>
+                <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'5px'}}>
+                  Parecer do laboratorio {a.laboratorio ? '· ' + a.laboratorio : ''}
+                  {a.numero_laudo ? ' · laudo ' + a.numero_laudo : ''}
+                  {a.data_coleta ? ' · coleta ' + dataCurta(a.data_coleta) : ''}
+                </div>
+                <blockquote style={{margin:0, paddingLeft:'10px', borderLeft:'2px solid var(--accent)',
+                                    fontSize:'12px', lineHeight:1.55, color:'var(--text)'}}>
+                  {a.parecer_laboratorio}
+                </blockquote>
+              </div>
+            ))}
           </div>
 
           {/* Documentos */}
