@@ -30,7 +30,7 @@ const NAV = [
   { href:'/analyses',  label:'Analises',           ico:icoAnal },
   { href:'/gearboxes', label:'Redutores',          ico:icoGear, mod:'redutores' },
   { href:'/alerts',    label:'Alertas',            ico:icoAlert },
-  { href:'/orders',    label:'Ordens de Servico',  ico:icoOS },
+  { href:'/orders',    label:'Pendencias',         ico:icoOS },
   { href:'/interventions', label:'Intervencoes',  ico:icoInterv },
 ]
 
