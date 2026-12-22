@@ -108,6 +108,19 @@ export async function POST(req: NextRequest) {
       })
     }
 
+    // 3c. Faixa e estado do ativo, combinando os dois sinais do laudo.
+    // A cromatografia le a parte ativa; o fisico-quimico le o fluido. Um
+    // reprova sem o outro, e a maquina precisa refletir o pior dos dois.
+    const PESO: Record<string, number> = { normal: 0, atencao: 1, critico: 2 }
+    const porGas = severity === 'critical' ? 'critico'
+                 : severity === 'high' || severity === 'medium' ? 'atencao' : 'normal'
+    const porFluido = oilQuality?.status === 'critico' ? 'critico'
+                    : oilQuality?.status === 'atencao' ? 'atencao' : 'normal'
+    const estadoDoAtivo = PESO[porFluido] > PESO[porGas] ? porFluido : porGas
+    const faixa = estadoDoAtivo === 'normal' ? 'segue' : 'tratar'
+    const healthPorGas = severity === 'normal' ? 100 : Math.max(10, 100 - severityResult.score)
+    const healthPorFluido = porFluido === 'critico' ? 40 : porFluido === 'atencao' ? 70 : 95
+
     // 4. Salvar analise com severidade ja calculada
     const { data: analysis, error } = await supabase
       .from('lab_analyses')
@@ -130,10 +143,25 @@ export async function POST(req: NextRequest) {
         densidade: data.densidade,
         oil_quality_status: oilQuality?.status ?? null,
         oil_quality_issues: oilQuality?.issues?.join(' | ') ?? null,
+        faixa,
       })
       .select().single()
 
     if (error) throw new Error(error.message)
+
+    // 4b. Estado do ativo — vale o pior entre gases e fluido.
+    //
+    // Antes, status e health_score so eram escritos quando a severidade de
+    // gases saia de 'normal'. Um laudo com acidez e rigidez reprovadas e
+    // cromatografia normal — o caso real da CL_IV-11 — deixava a maquina
+    // verde na tela de Transformadores. Agora os dois sinais contam, e
+    // prevalece o pior.
+    if (transformer_id) {
+      await supabase.from('transformers').update({
+        health_score: Math.min(healthPorGas, healthPorFluido),
+        status: estadoDoAtivo,
+      }).eq('id', transformer_id)
+    }
 
     // 5. Criar alerta automÃ¡tico se severity != normal
     let alerta = null
@@ -162,16 +190,26 @@ export async function POST(req: NextRequest) {
         .select().single()
 
       alerta = novoAlerta
+    }
 
-      // 6. Atualizar health_score do transformer
-      const healthScore = Math.max(10, 100 - severityResult.score)
-      const statusMap: Record<string,string> = {
-        critical:'critico', high:'atencao', medium:'atencao', normal:'normal'
-      }
-      await supabase.from('transformers').update({
-        health_score: healthScore,
-        status: statusMap[severity] || 'normal',
-      }).eq('id', transformer_id)
+    // 6. Alerta pelo fluido — quando o fisico-quimico reprova e a
+    // cromatografia nao. Sem isto o laudo entra, a maquina fica vermelha na
+    // lista e ninguem e avisado.
+    if (porFluido !== 'normal' && transformer_id) {
+      const rotulo = porFluido === 'critico' ? 'CRITICO' : 'ATENCAO'
+      const { data: alertaFluido } = await supabase
+        .from('alerts')
+        .insert({
+          subscription_id,
+          transformer_id,
+          title: `[${rotulo}] ${data.identificacao||data.numero_serie||'Transformador'} - fluido isolante fora de criterio`,
+          message: 'Laudo ' + (data.numero_laudo||'sem numero') + ': ' +
+                   (oilQuality?.issues?.join(' | ') || 'parametros fisico-quimicos fora do limite') + '.',
+          severity: porFluido === 'critico' ? 'critical' : 'medium',
+          resolved: false,
+        })
+        .select().single()
+      if (!alerta) alerta = alertaFluido
     }
 
     return NextResponse.json({
