@@ -9,21 +9,7 @@ import {
   criarIntervencao,
   type FleetRow,
 } from '@/lib/interventions'
-
-// Cada quadrado do mapa e um aerogerador, e clicar nele abre a ficha daquele
-// ativo. Antes so abria quando ja existia intervencao — ou seja, em 2 das 121.
-function Turbina() {
-  return (
-    <svg viewBox="0 0 24 24" width="58%" height="58%" fill="none"
-         style={{color:'rgba(255,255,255,.82)', pointerEvents:'none'}} aria-hidden="true">
-      <path d="M12 12.6V21" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-      <path d="M12 11V3.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-      <path d="M13.2 12.2l6.6 3.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-      <path d="M10.8 12.2l-6.6 3.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-      <circle cx="12" cy="11.9" r="1.5" fill="currentColor"/>
-    </svg>
-  )
-}
+import MapaDaFrota from '@/components/MapaDaFrota'
 
 export default function Interventions() {
   const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
@@ -157,60 +143,28 @@ export default function Interventions() {
           </div>
 
           {temCircuito && (
-            <div className="card" style={{marginBottom:'20px', padding:'18px'}}>
-              <div style={{fontSize:'13px', fontWeight:600, marginBottom:'4px'}}>Mapa da frota</div>
-              <div style={{fontSize:'12px', color:'var(--text-muted)', marginBottom:'14px'}}>
-                Um quadrado por aerogerador, uma linha por circuito. O circuito e a unidade de campanha:
-                a equipe sobe uma vez e atende as maquinas todas. Clique em qualquer aerogerador
-                para abrir a ficha dele; a borda vermelha marca fluido fora de criterio.
-              </div>
-
-              {circuitos.map(({circuito, maquinas}) => (
-                <div key={circuito} style={{display:'flex', alignItems:'center', gap:'8px', marginBottom:'4px'}}>
-                  <div style={{flex:'0 0 46px', textAlign:'right', fontSize:'11px', color:'var(--text-muted)'}}>
-                    {circuito}
-                  </div>
-                  <div style={{display:'flex', gap:'3px', flex:1, minWidth:0}}>
-                    {maquinas.map(m => (
-                      <div
-                        key={m.transformer_id}
-                        title={[
-                          m.identificacao,
-                          ESTADO_LABEL[m.estado] || m.estado,
-                          m.ultima_faixa ? 'fluido: ' + FAIXA_LABEL[m.ultima_faixa] : 'sem laudo',
-                          m.pontos_estancados > 0 ? m.pontos_estancados + ' ponto(s) estancado(s)' : '',
-                        ].filter(Boolean).join(' · ')}
-                        onClick={() => router.push('/assets/' + m.transformer_id)}
-                        style={{
-                          flex:1, minWidth:0, aspectRatio:'1 / 1', borderRadius:'3px',
-                          background: COR_FASE[faseDoEstado(m.estado)],
-                          cursor:'pointer', position:'relative',
-                          display:'flex', alignItems:'center', justifyContent:'center',
-                          outline: m.ultima_faixa && m.ultima_faixa !== 'segue' ? '2px solid var(--red)' : 'none',
-                          outlineOffset:'-2px',
-                        }}
-                      >
-                        <Turbina />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-
-              <div style={{display:'flex', flexWrap:'wrap', gap:'14px', marginTop:'14px', fontSize:'11px', color:'var(--text-muted)'}}>
-                {[
-                  {c:COR_FASE.parado,      l:'Nao programado'},
-                  {c:COR_FASE.campo,       l:'Em campo'},
-                  {c:COR_FASE.laboratorio, l:'Em laboratorio'},
-                  {c:COR_FASE.fechado,     l:'Dossie fechado'},
-                ].map(s => (
-                  <span key={s.l} style={{display:'inline-flex', alignItems:'center', gap:'6px'}}>
-                    <i style={{width:'11px', height:'11px', borderRadius:'2px', background:s.c, display:'inline-block'}} />
-                    {s.l}
-                  </span>
-                ))}
-              </div>
-            </div>
+            <MapaDaFrota
+              frota={frota}
+              titulo="Mapa da frota"
+              explicacao={'Um quadrado por aerogerador, uma linha por circuito. O circuito e a unidade de ' +
+                          'campanha: a equipe sobe uma vez e atende as maquinas todas. Clique em qualquer ' +
+                          'aerogerador para abrir a ficha dele; a borda vermelha marca fluido fora de criterio.'}
+              cor={m => COR_FASE[faseDoEstado(m.estado)]}
+              rotulo={m => [
+                m.identificacao,
+                ESTADO_LABEL[m.estado] || m.estado,
+                m.ultima_faixa ? 'fluido: ' + FAIXA_LABEL[m.ultima_faixa] : 'sem laudo',
+                m.pontos_estancados > 0 ? m.pontos_estancados + ' ponto(s) estancado(s)' : '',
+              ].filter(Boolean).join(' \u00b7 ')}
+              destacar={m => !!m.ultima_faixa && m.ultima_faixa !== 'segue'}
+              aoClicar={m => router.push('/assets/' + m.transformer_id)}
+              legenda={[
+                { cor: COR_FASE.parado,      rotulo: 'Nao programado' },
+                { cor: COR_FASE.campo,       rotulo: 'Em campo' },
+                { cor: COR_FASE.laboratorio, rotulo: 'Em laboratorio' },
+                { cor: COR_FASE.fechado,     rotulo: 'Dossie fechado' },
+              ]}
+            />
           )}
 
           <div style={{display:'flex', gap:'10px', marginBottom:'16px', flexWrap:'wrap'}}>

@@ -32,9 +32,9 @@ export async function POST(req: NextRequest) {
     for (const subId of subIds) {
       const { data: analyses } = await supabase
         .from('lab_analyses')
-        .select('id, transformer_id, severity, created_at, transformers(id, identificacao, localizacao, numero_serie)')
+        .select('id, transformer_id, severity, faixa, created_at, transformers(id, identificacao, localizacao, numero_serie)')
         .eq('subscription_id', subId)
-        .in('severity', ['critical', 'high'])
+        .in('faixa', ['tratar', 'substituir'])
         .gte('created_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
         .order('created_at', { ascending: false })
 
@@ -59,11 +59,11 @@ export async function POST(req: NextRequest) {
         const semOS = items.filter(a => !withOS.has(a.transformer_id))
         if (semOS.length === 0) continue
 
-        const hasCritical = semOS.some(a => a.severity === 'critical')
+        const hasCritical = semOS.some(a => a.faixa === 'substituir' || a.severity === 'critical')
         const prioridade = hasCritical ? 'alta' : 'media'
         const principal = semOS[0]
         const nAtivos = semOS.length
-        const titulo = 'Milk Run — ' + localizacao + ' — ' + nAtivos + ' ativo' + (nAtivos > 1 ? 's requerem' : ' requer') + ' coleta'
+        const titulo = 'Laudo indica tratamento — ' + localizacao + ' — ' + nAtivos + ' ativo' + (nAtivos > 1 ? 's' : '') + ' fora de criterio'
 
         const { data: novaOS, error } = await supabase
           .from('service_orders')
@@ -73,6 +73,10 @@ export async function POST(req: NextRequest) {
             titulo,
             status: 'aberta',
             prioridade,
+            // A decisao de tratar o fluido e do cliente: e escopo e custo
+            // dele. A pendencia nasce no nome certo para poder ser cobrada.
+            responsavel: 'Cliente',
+            observacao: 'Gerado a partir do laudo. Avaliar tratamento termovacuo.',
           })
           .select().single()
 

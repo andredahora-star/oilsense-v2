@@ -178,7 +178,20 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
           {/* Fluido */}
           <div className="card" style={{padding:'18px', marginTop:'20px'}}>
             <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', gap:'10px', flexWrap:'wrap', marginBottom:'2px'}}>
-              <div style={{fontSize:'13px', fontWeight:600}}>Serie de ensaios do fluido</div>
+              <div style={{fontSize:'13px', fontWeight:600, display:'flex', alignItems:'center', gap:'10px', flexWrap:'wrap'}}>
+                Serie de ensaios do fluido
+                {analises.length > 0 && (
+                  // O link tem de estar aqui, junto dos numeros, e nao so no
+                  // topo da pagina: e lendo a serie que da vontade de abrir o
+                  // laudo inteiro.
+                  <button
+                    onClick={() => router.push('/analyses?transformer=' + trafo.id)}
+                    style={{background:'none', border:'none', padding:0, cursor:'pointer',
+                            fontSize:'12px', fontWeight:600, color:'var(--accent)'}}>
+                    ver em Analises
+                  </button>
+                )}
+              </div>
               <select className="input select" style={{flex:'0 0 190px', fontSize:'12px'}} value={grandeza} onChange={e => setGrandeza(e.target.value as any)}>
                 <option value="rigidez">Rigidez dieletrica (kV)</option>
                 <option value="saturacao">Saturacao de agua (%)</option>
