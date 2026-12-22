@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { evalLubeQuality, type LubeQualityInput } from '@/lib/lubeBrain'
 import { checkPdfSize, checkImportRateLimit } from '@/lib/importLimits'
+import { normalizarPdfBase64 } from '@/lib/pdfBase64'
 import { logError } from '@/lib/logError'
 
 export const runtime = 'nodejs'
@@ -17,6 +18,11 @@ export async function POST(req: NextRequest) {
     const rateErr = await checkImportRateLimit(subscription_id)
     if (rateErr) return NextResponse.json({ error: rateErr }, { status: 429 })
 
+    // Laudo com bytes antes do cabecalho %PDF (BOM) chega aqui como PDF
+    // valido para qualquer leitor, mas a API recusa. Normaliza antes de enviar.
+    const pdf = normalizarPdfBase64(pdf_base64)
+    if (pdf.erro) return NextResponse.json({ error: pdf.erro }, { status: 400 })
+
     // 1. Chamar Claude para extrair dados do laudo de oleo lubrificante
     const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -31,7 +37,7 @@ export async function POST(req: NextRequest) {
         messages: [{
           role: 'user',
           content: [
-            { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf_base64 } },
+            { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.base64 } },
             { type: 'text', text: 'Extraia dados do laudo de analise de oleo lubrificante (redutor/caixa de engrenagem) e retorne APENAS JSON sem markdown. Campos numericos, use null se ausente: viscosidade_40 (cSt a 40C, ASTM D445), viscosidade_100 (cSt a 100C), tan_mg_koh (numero de acidez total mgKOH/g, ASTM D664), agua_ppm (teor de agua ppm, ASTM D6304), iso_4406_pequena iso_4406_media iso_4406_grande (os 3 numeros do codigo ISO 4406, ex em "18/16/13" seria 18, 16, 13), fe_ppm cu_ppm cr_ppm pb_ppm sn_ppm al_ppm ni_ppm ag_ppm si_ppm na_ppm k_ppm (metais em ppm, espectrometria ASTM D5185), iso_vg (grau de viscosidade especificado do oleo, ex 220 320 460). Campos gerais (strings, YYYY-MM-DD para data): data_coleta laboratorio numero_laudo numero_serie identificacao fabricante relacao_reducao. potencia_kw (numero). localizacao (string). Use null para campos ausentes.' }
           ]
         }]
