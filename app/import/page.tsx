@@ -32,7 +32,7 @@ export default function ImportPage() {
         setItems(prev=>prev.map(it=>it.name===item.name?{...it,status:'ok',msg:d.data?.numero_laudo||'Salvo'}:it))
         setDone(n=>n+1)
       } catch(e: any) {
-        setItems(prev=>prev.map(it=>it.name===item.name?{...it,status:'error',msg:e.message?.slice(0,80)}:it))
+        setItems(prev=>prev.map(it=>it.name===item.name?{...it,status:'error',msg:e.message||'Falha na importacao'}:it))
       }
     }
     setUploading(false)
