@@ -197,6 +197,12 @@ function List() {
                         <div className="diagnostic-text">{a.diagnostic}</div>
                       </div>
                     )}
+                    {a.parecer_laboratorio && (
+                      <div className="diagnostic-box">
+                        <div className="diagnostic-label">Parecer do laboratorio{a.laboratorio ? ' · ' + a.laboratorio : ''}</div>
+                        <div className="diagnostic-text">{a.parecer_laboratorio}</div>
+                      </div>
+                    )}
                   </div>
                 )
               })}
