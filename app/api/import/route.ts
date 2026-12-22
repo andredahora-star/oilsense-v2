@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { calcSeverity, duvalTriangle, DUVAL_ZONES, evalOilQuality, type OilQualityInput } from '@/lib/duvalBrain'
 import { checkPdfSize, checkImportRateLimit } from '@/lib/importLimits'
+import { normalizarPdfBase64 } from '@/lib/pdfBase64'
 import { logError } from '@/lib/logError'
 
 export const runtime = 'nodejs'
@@ -17,6 +18,11 @@ export async function POST(req: NextRequest) {
     const rateErr = await checkImportRateLimit(subscription_id)
     if (rateErr) return NextResponse.json({ error: rateErr }, { status: 429 })
 
+    // Laudo com bytes antes do cabecalho %PDF (BOM) chega aqui como PDF
+    // valido para qualquer leitor, mas a API recusa. Normaliza antes de enviar.
+    const pdf = normalizarPdfBase64(pdf_base64)
+    if (pdf.erro) return NextResponse.json({ error: pdf.erro }, { status: 400 })
+
     // 1. Chamar Claude para extrair dados do PDF
     const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -31,7 +37,7 @@ export async function POST(req: NextRequest) {
         messages: [{
           role: 'user',
           content: [
-            { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf_base64 } },
+            { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.base64 } },
             { type: 'text', text: 'Extraia dados do laudo DGA e fisico-quimica e retorne APENAS JSON sem markdown. Campos de cromatografia (gases dissolvidos, numeros ppm): h2 ch4 c2h2 c2h4 c2h6 co co2 furfural. Campos fisico-quimicos, se presentes no laudo (numeros, use null se ausente): rigidez_kv (rigidez dieletrica em kV, NBR IEC 60156), agua_ppm (teor de agua em ppm, NBR 10710), acidez_mg_koh (indice de neutralizacao em mgKOH/g, NBR 14248), tensao_interfacial_mn_m (tensao interfacial em mN/m, NBR 6234), fator_potencia_pct (fator de dissipacao dieletrica em %, NBR 12133), cor_astm (cor na escala ASTM, NBR 14483), densidade (densidade relativa a 20C, NBR 7148). Campos gerais: data_coleta (YYYY-MM-DD) laboratorio numero_laudo numero_serie identificacao fabricante (strings) potencia_kva (numero) tensao_kv (string) localizacao (string). Use null para campos ausentes.' }
           ]
         }]
