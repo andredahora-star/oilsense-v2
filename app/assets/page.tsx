@@ -40,10 +40,11 @@ export default function Assets() {
         <div className="page-body">
           <div className="stat-grid" style={{marginBottom:'20px'}}>
             {[
-              {l:'Total',    v:items.length, c:'var(--text)'},
-              {l:'Normal',   v:items.filter(t=>t.status==='normal').length,  c:'#10b981'},
-              {l:'Atencao',  v:items.filter(t=>t.status==='atencao').length, c:'#fbbf24'},
-              {l:'Critico',  v:items.filter(t=>t.status==='critico').length, c:'#ef4444'},
+              {l:'Total',     v:items.length, c:'var(--text)'},
+              {l:'Sem laudo', v:items.filter(t=>!t.status).length, c:'var(--text-muted)'},
+              {l:'Normal',    v:items.filter(t=>t.status==='normal').length,  c:'#10b981'},
+              {l:'Atencao',   v:items.filter(t=>t.status==='atencao').length, c:'#fbbf24'},
+              {l:'Critico',   v:items.filter(t=>t.status==='critico').length, c:'#ef4444'},
             ].map(s => (
               <div key={s.l} className="stat-card" style={{padding:'14px 18px'}}>
                 <div className="stat-value" style={{fontSize:'24px', color:s.c}}>{s.v}</div>
@@ -60,6 +61,10 @@ export default function Assets() {
               <div className="empty-text">{!search && 'Importe laudos DGA para cadastrar ativos automaticamente'}</div>
             </div>
           ) : filtered.map(t => {
+            // Maquina sem laudo nao tem classificacao. Antes ela aparecia com
+            // health 100 e "Normal", o que e o oposto da verdade: ela nao esta
+            // boa, ela e desconhecida. Sem dado, a tela diz que nao sabe.
+            const semDado = t.health_score == null || !t.status
             const score = t.health_score || 0
             const color = scoreColor(score)
             return (
@@ -77,16 +82,25 @@ export default function Assets() {
                   </div>
                 </div>
                 <div style={{display:'flex',alignItems:'center',gap:'12px',flexShrink:0}}>
-                  <div style={{width:'80px'}}>
-                    <div style={{display:'flex',justifyContent:'space-between',marginBottom:'4px'}}>
-                      <span style={{fontSize:'11px',color:'var(--text-muted)'}}>Health</span>
-                      <span style={{fontSize:'12px',fontWeight:'700',color}}>{score}</span>
-                    </div>
-                    <div className="health-bar-wrap">
-                      <div className="health-bar-fill" style={{width:score+'%', background:color}} />
-                    </div>
-                  </div>
-                  <span className={"badge " + badgeClass(t.status||'normal')}>{badgeLabel(t.status||'normal')}</span>
+                  {semDado ? (
+                    <>
+                      <div style={{width:'80px',textAlign:'right',fontSize:'12px',color:'var(--text-dim)'}}>--</div>
+                      <span style={{fontSize:'12px',padding:'3px 10px',borderRadius:'4px',border:'1px dashed var(--border)',color:'var(--text-muted)',whiteSpace:'nowrap'}}>Sem laudo</span>
+                    </>
+                  ) : (
+                    <>
+                      <div style={{width:'80px'}}>
+                        <div style={{display:'flex',justifyContent:'space-between',marginBottom:'4px'}}>
+                          <span style={{fontSize:'11px',color:'var(--text-muted)'}}>Health</span>
+                          <span style={{fontSize:'12px',fontWeight:'700',color}}>{score}</span>
+                        </div>
+                        <div className="health-bar-wrap">
+                          <div className="health-bar-fill" style={{width:score+'%', background:color}} />
+                        </div>
+                      </div>
+                      <span className={"badge " + badgeClass(t.status)}>{badgeLabel(t.status)}</span>
+                    </>
+                  )}
                 </div>
               </div>
             )
