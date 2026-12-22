@@ -70,6 +70,7 @@ function List() {
             <p className="page-subtitle">{items.length} análise{items.length !== 1 ? 's' : ''}{tid ? ' deste ativo' : ''}</p>
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
+            {tid && <button className="btn btn-secondary btn-sm" onClick={() => router.push('/assets/' + tid)}>Ficha do ativo</button>}
             {tid && <button className="btn btn-secondary btn-sm" onClick={() => router.push('/analyses')}>Todos os ativos</button>}
             <button className="btn btn-primary btn-sm" onClick={() => router.push('/import')}>Importar</button>
           </div>
@@ -195,6 +196,12 @@ function List() {
                       <div className="diagnostic-box">
                         <div className="diagnostic-label">Parecer DUVAL</div>
                         <div className="diagnostic-text">{a.diagnostic}</div>
+                      </div>
+                    )}
+                    {a.parecer_laboratorio && (
+                      <div className="diagnostic-box">
+                        <div className="diagnostic-label">Parecer do laboratorio{a.laboratorio ? ' · ' + a.laboratorio : ''}</div>
+                        <div className="diagnostic-text">{a.parecer_laboratorio}</div>
                       </div>
                     )}
                   </div>

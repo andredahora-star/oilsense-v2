@@ -554,6 +554,8 @@ export interface LabAnalysis {
   acidez_mg_koh: number | null
   ponto_combustao_c: number | null
   intervention_id: string | null
+  /** Transcrito do laudo, sem reescrita. Nao confundir com a conclusao da plataforma. */
+  parecer_laboratorio: string | null
 }
 
 export interface FichaDoAtivo {

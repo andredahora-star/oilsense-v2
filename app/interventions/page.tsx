@@ -10,6 +10,21 @@ import {
   type FleetRow,
 } from '@/lib/interventions'
 
+// Cada quadrado do mapa e um aerogerador, e clicar nele abre a ficha daquele
+// ativo. Antes so abria quando ja existia intervencao — ou seja, em 2 das 121.
+function Turbina() {
+  return (
+    <svg viewBox="0 0 24 24" width="58%" height="58%" fill="none"
+         style={{color:'rgba(255,255,255,.82)', pointerEvents:'none'}} aria-hidden="true">
+      <path d="M12 12.6V21" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <path d="M12 11V3.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <path d="M13.2 12.2l6.6 3.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <path d="M10.8 12.2l-6.6 3.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <circle cx="12" cy="11.9" r="1.5" fill="currentColor"/>
+    </svg>
+  )
+}
+
 export default function Interventions() {
   const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
   const [frota, setFrota] = useState<FleetRow[]>([])
@@ -146,7 +161,8 @@ export default function Interventions() {
               <div style={{fontSize:'13px', fontWeight:600, marginBottom:'4px'}}>Mapa da frota</div>
               <div style={{fontSize:'12px', color:'var(--text-muted)', marginBottom:'14px'}}>
                 Um quadrado por aerogerador, uma linha por circuito. O circuito e a unidade de campanha:
-                a equipe sobe uma vez e atende as maquinas todas.
+                a equipe sobe uma vez e atende as maquinas todas. Clique em qualquer aerogerador
+                para abrir a ficha dele; a borda vermelha marca fluido fora de criterio.
               </div>
 
               {circuitos.map(({circuito, maquinas}) => (
@@ -158,14 +174,24 @@ export default function Interventions() {
                     {maquinas.map(m => (
                       <div
                         key={m.transformer_id}
-                        title={`${m.identificacao} - ${ESTADO_LABEL[m.estado] || m.estado}`}
-                        onClick={() => m.intervention_id && router.push('/interventions/' + m.intervention_id)}
+                        title={[
+                          m.identificacao,
+                          ESTADO_LABEL[m.estado] || m.estado,
+                          m.ultima_faixa ? 'fluido: ' + FAIXA_LABEL[m.ultima_faixa] : 'sem laudo',
+                          m.pontos_estancados > 0 ? m.pontos_estancados + ' ponto(s) estancado(s)' : '',
+                        ].filter(Boolean).join(' · ')}
+                        onClick={() => router.push('/assets/' + m.transformer_id)}
                         style={{
-                          flex:1, minWidth:0, aspectRatio:'1 / 1', borderRadius:'2px',
+                          flex:1, minWidth:0, aspectRatio:'1 / 1', borderRadius:'3px',
                           background: COR_FASE[faseDoEstado(m.estado)],
-                          cursor: m.intervention_id ? 'pointer' : 'default',
+                          cursor:'pointer', position:'relative',
+                          display:'flex', alignItems:'center', justifyContent:'center',
+                          outline: m.ultima_faixa && m.ultima_faixa !== 'segue' ? '2px solid var(--red)' : 'none',
+                          outlineOffset:'-2px',
                         }}
-                      />
+                      >
+                        <Turbina />
+                      </div>
                     ))}
                   </div>
                 </div>
@@ -214,8 +240,12 @@ export default function Interventions() {
             <div
               key={m.transformer_id}
               className="row-item"
-              style={{cursor: m.intervention_id ? 'pointer' : 'default'}}
-              onClick={() => m.intervention_id && router.push('/interventions/' + m.intervention_id)}
+              style={{cursor:'pointer'}}
+              // Com intervencao aberta, a linha leva ao dossie dela. Sem
+              // intervencao, leva a ficha do ativo — nunca para em lugar nenhum.
+              onClick={() => router.push(m.intervention_id
+                ? '/interventions/' + m.intervention_id
+                : '/assets/' + m.transformer_id)}
             >
               <div style={{
                 width:'8px', height:'34px', borderRadius:'4px', flexShrink:0,
