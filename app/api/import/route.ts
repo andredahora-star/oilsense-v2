@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
           role: 'user',
           content: [
             { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.base64 } },
-            { type: 'text', text: 'Extraia dados do laudo DGA e fisico-quimica e retorne APENAS JSON sem markdown. Campos de cromatografia (gases dissolvidos, numeros ppm): h2 ch4 c2h2 c2h4 c2h6 co co2 furfural. Campos fisico-quimicos, se presentes no laudo (numeros, use null se ausente): rigidez_kv (rigidez dieletrica em kV, NBR IEC 60156), agua_ppm (teor de agua em ppm, NBR 10710), acidez_mg_koh (indice de neutralizacao em mgKOH/g, NBR 14248), tensao_interfacial_mn_m (tensao interfacial em mN/m, NBR 6234), fator_potencia_pct (fator de dissipacao dieletrica em %, NBR 12133), cor_astm (cor na escala ASTM, NBR 14483), densidade (densidade relativa a 20C, NBR 7148). Campos gerais: data_coleta (YYYY-MM-DD) laboratorio numero_laudo numero_serie identificacao fabricante (strings) potencia_kva (numero) tensao_kv (string) localizacao (string). Use null para campos ausentes.' }
+            { type: 'text', text: 'Extraia dados do laudo DGA e fisico-quimica e retorne APENAS JSON sem markdown. Campos de cromatografia (gases dissolvidos, numeros ppm): h2 ch4 c2h2 c2h4 c2h6 co co2 furfural. Campos fisico-quimicos, se presentes no laudo (numeros, use null se ausente): rigidez_kv (rigidez dieletrica em kV, NBR IEC 60156), agua_ppm (teor de agua em ppm, NBR 10710), acidez_mg_koh (indice de neutralizacao em mgKOH/g, NBR 14248), tensao_interfacial_mn_m (tensao interfacial em mN/m, NBR 6234), fator_potencia_pct (fator de dissipacao dieletrica em %, NBR 12133), cor_astm (cor na escala ASTM, NBR 14483), densidade (densidade relativa a 20C, NBR 7148). Campos gerais: data_coleta (YYYY-MM-DD) laboratorio numero_laudo numero_serie identificacao fabricante (strings) potencia_kva (numero) tensao_kv (string) localizacao (string). O campo identificacao e o TAG do equipamento: procure tambem nos campos "Subestacao", "Equipamento" e "Local", que e onde alguns laboratorios escrevem o TAG. parecer_laboratorio: transcreva o texto do "Parecer Tecnico" do laudo PALAVRA POR PALAVRA, sem resumir, sem reescrever e sem traduzir; se nao houver, use null. Use null para campos ausentes.' }
           ]
         }]
       })
@@ -143,6 +143,7 @@ export async function POST(req: NextRequest) {
         densidade: data.densidade,
         oil_quality_status: oilQuality?.status ?? null,
         oil_quality_issues: oilQuality?.issues?.join(' | ') ?? null,
+        parecer_laboratorio: data.parecer_laboratorio ?? null,
         faixa,
       })
       .select().single()
