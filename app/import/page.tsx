@@ -54,6 +54,10 @@ export default function ImportPage() {
               <option>Mineral</option><option>Vegetal</option><option>Sintetico</option><option>Siliconado</option>
             </select>
           </div>
+          <div style={{fontSize:'11px', color:'var(--text-muted)', marginTop:'-8px', marginBottom:'16px'}}>
+            Usado so para maquina que ainda nao declarou o fluido no cadastro. Quando o ativo ja
+            tem fluido declarado, e ele que define os criterios do laudo.
+          </div>
           <label className="upload-zone" style={{display:'block',opacity:uploading?0.6:1,cursor:uploading?'not-allowed':'pointer'}}>
             {uploading?(
               <><div className="spinner" style={{margin:'0 auto 12px'}}/><div style={{fontSize:'14px',color:'var(--text-muted)'}}>Processando...</div></>
