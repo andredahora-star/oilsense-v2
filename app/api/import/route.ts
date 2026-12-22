@@ -58,15 +58,17 @@ export async function POST(req: NextRequest) {
 
     // 2. Buscar ou criar transformer
     let transformer_id: string | null = null
+    let fluidoDoAtivo: string | null = null
     if (data.numero_serie) {
       const { data: existing } = await supabase
-        .from('transformers').select('id')
+        .from('transformers').select('id, oil_type')
         .eq('numero_serie', data.numero_serie)
         .eq('subscription_id', subscription_id)
         .single()
 
       if (existing) {
         transformer_id = existing.id
+        fluidoDoAtivo = existing.oil_type ?? null
       } else {
         const { data: newT } = await supabase
           .from('transformers')
@@ -84,6 +86,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // 2b. Qual fluido vale para julgar este laudo.
+    //
+    // O seletor da tela nasce em "Mineral" e e facil de esquecer. Em Campo
+    // Largo a frota inteira e ester vegetal: um laudo julgado por criterio
+    // de mineral reprova rigidez e acidez que estao perfeitas para ester.
+    // Por isso o cadastro do ativo manda, e a escolha da tela e so o
+    // ultimo recurso, para maquina que ainda nao declarou o fluido.
+    const VOCABULARIO: Record<string, OilQualityInput['oil_type']> = {
+      ester_natural: 'Vegetal', ester: 'Vegetal', vegetal: 'Vegetal',
+      mineral: 'Mineral', sintetico: 'Sintetico', siliconado: 'Siliconado',
+    }
+    const fluido: OilQualityInput['oil_type'] =
+      (fluidoDoAtivo && VOCABULARIO[fluidoDoAtivo.toLowerCase()]) ||
+      (oil_type as OilQualityInput['oil_type']) || 'Mineral'
+
     // 3. Diagnostico rapido pre-save (DUVAL Brain)
     const h2=data.h2||0,ch4=data.ch4||0,c2h2=data.c2h2||0
     const c2h4=data.c2h4||0,c2h6=data.c2h6||0,co=data.co||0
@@ -97,7 +114,7 @@ export async function POST(req: NextRequest) {
     let oilQuality: { status: string; issues: string[] } | null = null
     if (hasOilParams) {
       oilQuality = evalOilQuality({
-        oil_type: (oil_type || 'Mineral') as OilQualityInput['oil_type'],
+        oil_type: fluido,
         rigidez_kv: data.rigidez_kv ?? undefined,
         agua_ppm: data.agua_ppm ?? undefined,
         acidez_mg_koh: data.acidez_mg_koh ?? undefined,
@@ -129,7 +146,7 @@ export async function POST(req: NextRequest) {
         transformer_id,
         h2:data.h2, ch4:data.ch4, c2h2:data.c2h2, c2h4:data.c2h4,
         c2h6:data.c2h6, co:data.co, co2:data.co2, furfural:data.furfural,
-        oil_type: oil_type || 'Mineral',
+        oil_type: fluido,
         data_coleta: data.data_coleta,
         laboratorio: data.laboratorio,
         numero_laudo: data.numero_laudo,
