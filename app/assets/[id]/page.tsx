@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/useAuth'
 import Sidebar from '@/components/Sidebar'
 import TrendChart from '@/components/TrendChart'
 import {
-  getFichaDoAtivo, abrirDocumento, foraDoLimite, limitesPara,
+  getFichaDoAtivo, abrirDocumento, abrirCertificado, foraDoLimite, limitesPara,
   ESTADO_LABEL, FAIXA_LABEL, FAIXA_BADGE, COR_FASE, faseDoEstado,
   TIPO_DOCUMENTO_LABEL, tamanhoLegivel, dataCurta,
   type Transformer, type Intervention, type LabAnalysis, type InterventionDocument,
@@ -32,6 +32,12 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
       setCarregando(false)
     })
   }, [params.id])
+
+  async function verCertificado(a: LabAnalysis) {
+    const url = await abrirCertificado(supabase, a)
+    if (url) window.open(url, '_blank', 'noopener')
+    else setErro('Esta analise nao tem o certificado em PDF anexado.')
+  }
 
   async function verDocumento(doc: InterventionDocument) {
     const url = await abrirDocumento(supabase, doc)
@@ -229,7 +235,19 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
                     {analises.slice().reverse().map(a => (
                       <tr key={a.id}>
                         <td style={{padding:'6px 8px', borderBottom:'1px solid var(--border)', whiteSpace:'nowrap'}}>{dataCurta(a.data_coleta)}</td>
-                        <td style={{padding:'6px 8px', borderBottom:'1px solid var(--border)'}}>{a.numero_laudo || '--'}</td>
+                        <td style={{padding:'6px 8px', borderBottom:'1px solid var(--border)'}}>
+                          {a.arquivo_path ? (
+                            // O numero do laudo vira a porta para o certificado original.
+                            <button
+                              onClick={() => verCertificado(a)}
+                              title="Abrir o certificado em PDF"
+                              style={{background:'none', border:'none', padding:0, cursor:'pointer',
+                                      color:'var(--accent)', fontWeight:600, fontSize:'11px'}}
+                            >
+                              {a.numero_laudo || 'certificado'}
+                            </button>
+                          ) : (a.numero_laudo || '--')}
+                        </td>
                         <td style={{padding:'6px 8px', borderBottom:'1px solid var(--border)', color: foraDoLimite(a,'rigidez') ? 'var(--red)' : undefined}}>
                           {a.rigidez_kv ?? '--'}
                         </td>
