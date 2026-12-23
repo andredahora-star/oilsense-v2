@@ -8,7 +8,10 @@ import AgentDuval from '@/components/AgentDuval'
 import DuvalChat from '@/components/DuvalChat'
 import { calcSeverity } from '@/lib/duvalBrain'
 import MapaDaFrota from '@/components/MapaDaFrota'
-import { getFleetStatus, FAIXA_LABEL, dataCurta, type FleetRow } from '@/lib/interventions'
+import {
+  getFleetStatus, FAIXA_LABEL, dataCurta, anexarCertificado, abrirCertificado,
+  type FleetRow, type LabAnalysis,
+} from '@/lib/interventions'
 
 const GASES = ['H2', 'CH4', 'C2H2', 'C2H4', 'C2H6', 'CO', 'CO2', 'Furfural']
 const GAS_KEYS = ['h2', 'ch4', 'c2h2', 'c2h4', 'c2h6', 'co', 'co2', 'furfural']
@@ -35,6 +38,29 @@ function fmtDate(d?: string) { return d ? new Date(d + 'T00:00:00').toLocaleDate
 
 function List() {
   const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
+  // O certificado em PDF fica com a analise. Aqui e onde todos estao
+  // listados juntos, entao e o lugar mais rapido para anexar em lote.
+  const [anexando, setAnexando] = useState<string | null>(null)
+  const [erroCert, setErroCert] = useState('')
+
+  async function anexar(a: any, arquivo: File | null) {
+    if (!arquivo || !subId) return
+    setErroCert(''); setAnexando(a.id)
+    const { erro } = await anexarCertificado(supabase, {
+      subscriptionId: a.subscription_id || subId,
+      analiseId: a.id,
+      arquivo,
+    })
+    if (erro) setErroCert(erro)
+    else await carregar()
+    setAnexando(null)
+  }
+
+  async function abrirCert(a: any) {
+    const url = await abrirCertificado(supabase, a as LabAnalysis)
+    if (url) window.open(url, '_blank', 'noopener')
+    else setErroCert('Nao foi possivel abrir o certificado.')
+  }
   const [items, setItems] = useState<any[]>([])
   const [frota, setFrota] = useState<FleetRow[]>([])
   const [trendGas, setTrendGas] = useState('h2')
@@ -42,15 +68,18 @@ function List() {
   const tid = params.get('transformer')
   const router = useRouter()
 
-  useEffect(() => {
+  async function carregar() {
     if (!subId) return
     let q = supabase.from('lab_analyses').select('*, transformers(identificacao,numero_serie,localizacao)').eq('subscription_id', subId).order('data_coleta', { ascending: true })
     if (tid) q = q.eq('transformer_id', tid)
-    q.then(({ data }: any) => setItems(data || []))
+    const { data }: any = await q
+    setItems(data || [])
     // O mapa precisa da frota inteira, nao so das maquinas que ja tem laudo:
     // o quadrado vazio e justamente a informacao que falta.
-    if (!tid) getFleetStatus(supabase, subId).then(setFrota)
-  }, [subId, tid])
+    if (!tid) setFrota(await getFleetStatus(supabase, subId))
+  }
+
+  useEffect(() => { carregar() }, [subId, tid])
 
   if (loading) return <div className="loading-screen"><div className="spinner" /><span className="loading-text">Carregando...</span></div>
 
@@ -91,6 +120,11 @@ function List() {
         </header>
 
         <div className="page-body">
+          {erroCert && (
+            <div className="card" style={{padding:'12px 14px', marginBottom:'16px', color:'var(--red)', fontSize:'12px'}}>
+              {erroCert}
+            </div>
+          )}
           {/* Mapa por faixa do fluido. A lista abaixo e cronologica e responde
               "o que chegou"; o mapa responde "como esta a frota", que e outra
               pergunta e nao cabe numa sequencia. */}
@@ -244,6 +278,31 @@ function List() {
                         <div className="diagnostic-text">{a.parecer_laboratorio}</div>
                       </div>
                     )}
+
+                    {/* O PDF original do certificado, guardado junto da analise */}
+                    <div style={{display:'flex', alignItems:'center', gap:'10px', flexWrap:'wrap',
+                                 marginTop:'12px', paddingTop:'12px', borderTop:'1px solid var(--border)'}}>
+                      <span style={{fontSize:'11px', color:'var(--text-muted)'}}>Certificado em PDF</span>
+                      {a.arquivo_path ? (
+                        <>
+                          <button className="btn btn-secondary btn-sm" onClick={() => abrirCert(a)}>
+                            Abrir {a.numero_laudo ? 'laudo ' + a.numero_laudo : 'certificado'}
+                          </button>
+                          <span style={{fontSize:'11px', color:'var(--text-dim)'}}>{a.arquivo_nome}</span>
+                        </>
+                      ) : (
+                        <label className="btn btn-secondary btn-sm" style={{cursor:'pointer', margin:0}}>
+                          {anexando === a.id ? 'Enviando...' : 'Anexar o PDF'}
+                          <input
+                            type="file"
+                            accept="application/pdf"
+                            style={{display:'none'}}
+                            disabled={anexando === a.id}
+                            onChange={e => anexar(a, e.target.files && e.target.files[0] ? e.target.files[0] : null)}
+                          />
+                        </label>
+                      )}
+                    </div>
                   </div>
                 )
               })}
