@@ -153,8 +153,8 @@ export default function Plano() {
                   <th style={th}>WTG</th>
                   <th style={th}>Medidas</th>
                   <th style={th}>Excecoes</th>
-                  <th style={{...th, textAlign:'right'}}>Custo da campanha</th>
-                  <th style={{...th, textAlign:'right'}}>Por aerogerador</th>
+                  {isAdmin && <th style={{...th, textAlign:'right'}}>Custo da campanha</th>}
+                  {isAdmin && <th style={{...th, textAlign:'right'}}>Por aerogerador</th>}
                 </tr>
               </thead>
               <tbody>
@@ -170,21 +170,31 @@ export default function Plano() {
                       <td style={td}>{n}</td>
                       <td style={{...td, color: medidas ? 'var(--accent)' : 'var(--text-dim)'}}>{medidas}</td>
                       <td style={{...td, color: exc ? 'var(--yellow)' : 'var(--text-dim)'}}>{exc || '--'}</td>
-                      <td style={{...td, textAlign:'right'}}>{brl(custo)}</td>
-                      <td style={{...td, textAlign:'right', fontWeight:600}}>{brl(Math.round(custo / n))}</td>
+                      {isAdmin && <td style={{...td, textAlign:'right'}}>{brl(custo)}</td>}
+                      {isAdmin && <td style={{...td, textAlign:'right', fontWeight:600}}>{brl(Math.round(custo / n))}</td>}
                     </tr>
                   )
                 })}
               </tbody>
             </table>
           </div>
-          <p style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'10px'}}>
-            Mobilizacao de {brl(MOBILIZACAO)} por campanha e {brl(POR_WTG)} por aerogerador,
-            conforme a PDO 093/2026 REV02. A mobilizacao nao se repete enquanto a frente
-            estiver em campo: diluida em onze maquinas ela custa {brl(Math.round(MOBILIZACAO / 11))} cada;
-            numa maquina sozinha, custa os {brl(MOBILIZACAO)} inteiros. E por isso que a
-            campanha e por circuito, e nao por maquina.
-          </p>
+          {/* O custo e informacao comercial da OilSense: o cliente ve a ordem
+              das campanhas e o porque dela, nao o preco. */}
+          {isAdmin ? (
+            <p style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'10px'}}>
+              Mobilizacao de {brl(MOBILIZACAO)} por campanha e {brl(POR_WTG)} por aerogerador,
+              conforme a PDO 093/2026 REV02. A mobilizacao nao se repete enquanto a frente
+              estiver em campo: diluida em onze maquinas ela custa {brl(Math.round(MOBILIZACAO / 11))} cada;
+              numa maquina sozinha, custa os {brl(MOBILIZACAO)} inteiros. E por isso que a
+              campanha e por circuito, e nao por maquina.
+            </p>
+          ) : (
+            <p style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'10px'}}>
+              A mobilizacao nao se repete enquanto a frente estiver em campo. Por isso a campanha
+              e organizada por circuito, e nao por maquina: subir uma vez e atender as onze sai
+              mais eficiente do que atender maquinas soltas.
+            </p>
+          )}
 
         </div>
       </main>
