@@ -546,6 +546,50 @@ export async function marcarItemDaFoto(sb: SupabaseClient, docId: string, item: 
   return sb.from('intervention_documents').update({ checklist_item: item || null }).eq('id', docId)
 }
 
+// ---------------------------------------------------------------------
+// O certificado do laboratorio
+//
+// O arquivo pertence a analise, nao a intervencao: a maioria das maquinas
+// com laudo nunca teve intervencao aberta. Vai para o mesmo bucket, numa
+// pasta propria, mantendo o tenant como primeira pasta — que e o que o
+// RLS do Storage confere.
+// ---------------------------------------------------------------------
+
+export async function anexarCertificado(
+  sb: SupabaseClient,
+  dados: { subscriptionId: string; analiseId: string; arquivo: File },
+): Promise<{ erro: string | null }> {
+  const caminho =
+    `${dados.subscriptionId}/laudos/${dados.analiseId}-${nomeSeguro(dados.arquivo.name)}`
+
+  const { error: erroUpload } = await sb.storage
+    .from(BUCKET_DOCS)
+    .upload(caminho, dados.arquivo, { upsert: true, contentType: dados.arquivo.type })
+  if (erroUpload) return { erro: 'Falha ao enviar o certificado: ' + erroUpload.message }
+
+  const { error } = await sb
+    .from('lab_analyses')
+    .update({
+      arquivo_path: caminho,
+      arquivo_nome: dados.arquivo.name,
+      arquivo_bytes: dados.arquivo.size,
+    })
+    .eq('id', dados.analiseId)
+
+  if (error) {
+    await sb.storage.from(BUCKET_DOCS).remove([caminho])
+    return { erro: 'Arquivo enviado, mas o registro falhou: ' + error.message }
+  }
+  return { erro: null }
+}
+
+/** Link temporario para abrir o certificado. O bucket e privado. */
+export async function abrirCertificado(sb: SupabaseClient, a: LabAnalysis): Promise<string | null> {
+  if (!a.arquivo_path) return null
+  const { data } = await sb.storage.from(BUCKET_DOCS).createSignedUrl(a.arquivo_path, 120)
+  return data?.signedUrl || null
+}
+
 export function tamanhoLegivel(bytes?: number | null): string {
   if (!bytes && bytes !== 0) return '--'
   if (bytes < 1024) return bytes + ' B'
@@ -743,6 +787,10 @@ export interface LabAnalysis {
   intervention_id: string | null
   /** Transcrito do laudo, sem reescrita. Nao confundir com a conclusao da plataforma. */
   parecer_laboratorio: string | null
+  /** O PDF do certificado, quando anexado. */
+  arquivo_path?: string | null
+  arquivo_nome?: string | null
+  arquivo_bytes?: number | null
 }
 
 export interface FichaDoAtivo {
