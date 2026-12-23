@@ -305,6 +305,8 @@ export interface InterventionDocument {
   arquivo_bytes: number | null
   observacao: string | null
   created_at: string
+  /** Item do checklist a que a foto serve de prova. Opcional. */
+  checklist_item?: string | null
 }
 
 export async function listarDocumentos(sb: SupabaseClient, interventionId: string) {
@@ -379,6 +381,169 @@ export async function abrirDocumento(sb: SupabaseClient, doc: InterventionDocume
 export async function removerDocumento(sb: SupabaseClient, doc: InterventionDocument) {
   if (doc.arquivo_path) await sb.storage.from(BUCKET_DOCS).remove([doc.arquivo_path])
   return sb.from('intervention_documents').delete().eq('id', doc.id)
+}
+
+// ---------------------------------------------------------------------
+// Fotos
+//
+// Foto de campo e outro bicho: vem as dezenas, de uma vez, e ninguem vai
+// preencher titulo e codigo cinquenta vezes. Entao: sobe em lote, com
+// tipo fixo em 'foto', e so depois, nas que importam, aponta para o item
+// do checklist que ela prova.
+//
+// A compressao acontece aqui no navegador. Foto de celular vem com 4 a 8
+// MB; cinquenta por maquina, nas 121, passaria de 30 GB. Reduzida para
+// 1600 px de lado maior, cada uma fica na casa de 300 KB e o carimbo de
+// TAG, data e hora continua legivel.
+// ---------------------------------------------------------------------
+
+/** Lado maximo da foto depois de reduzida. O carimbo ainda se le. */
+export const LADO_MAXIMO_FOTO = 1600
+
+/**
+ * Reduz a foto no navegador antes de subir.
+ *
+ * Devolve o arquivo original, sem mexer, quando nao e imagem, quando o
+ * navegador nao sabe decodificar (HEIC do iPhone, por exemplo), quando
+ * ja esta pequena, ou quando o resultado ficaria maior que o original.
+ */
+export async function comprimirImagem(
+  arquivo: File,
+  ladoMaximo = LADO_MAXIMO_FOTO,
+  qualidade = 0.82,
+): Promise<File> {
+  if (typeof document === 'undefined') return arquivo
+  if (!arquivo.type.startsWith('image/')) return arquivo
+
+  let bitmap: ImageBitmap
+  try {
+    // from-image respeita a orientacao EXIF: foto de celular em pe nao
+    // pode chegar deitada no relatorio.
+    bitmap = await createImageBitmap(arquivo, { imageOrientation: 'from-image' })
+  } catch {
+    return arquivo
+  }
+
+  const maior = Math.max(bitmap.width, bitmap.height)
+  if (maior <= ladoMaximo && arquivo.size <= 600 * 1024) {
+    bitmap.close()
+    return arquivo
+  }
+
+  const escala = Math.min(1, ladoMaximo / maior)
+  const largura = Math.max(1, Math.round(bitmap.width * escala))
+  const altura = Math.max(1, Math.round(bitmap.height * escala))
+
+  const canvas = document.createElement('canvas')
+  canvas.width = largura
+  canvas.height = altura
+  const ctx = canvas.getContext('2d')
+  if (!ctx) { bitmap.close(); return arquivo }
+  ctx.drawImage(bitmap, 0, 0, largura, altura)
+  bitmap.close()
+
+  const blob = await new Promise<Blob | null>(pronto =>
+    canvas.toBlob(pronto, 'image/jpeg', qualidade),
+  )
+  if (!blob || blob.size >= arquivo.size) return arquivo
+
+  const nome = arquivo.name.replace(/\.[^.]+$/, '') + '.jpg'
+  return new File([blob], nome, { type: 'image/jpeg', lastModified: arquivo.lastModified })
+}
+
+export interface ResultadoDasFotos {
+  enviadas: number
+  falhas: { nome: string; motivo: string }[]
+}
+
+/**
+ * Sobe varias fotos de uma vez. Uma falha nao derruba o lote: o que deu
+ * certo fica, e o que falhou volta nomeado para quem enviou.
+ */
+export async function enviarFotos(
+  sb: SupabaseClient,
+  dados: {
+    subscriptionId: string
+    interventionId: string
+    arquivos: File[]
+    item?: string | null
+    emitidoEm?: string | null
+    aoProgresso?: (feito: number, total: number, nome: string) => void
+  },
+): Promise<ResultadoDasFotos> {
+  const falhas: ResultadoDasFotos['falhas'] = []
+  let enviadas = 0
+  const total = dados.arquivos.length
+
+  for (let i = 0; i < total; i++) {
+    const original = dados.arquivos[i]
+    dados.aoProgresso?.(i, total, original.name)
+
+    try {
+      const arquivo = await comprimirImagem(original)
+      const caminho =
+        `${dados.subscriptionId}/${dados.interventionId}/` +
+        `foto-${Date.now()}-${i}-${nomeSeguro(arquivo.name)}`
+
+      const { error: erroUpload } = await sb.storage
+        .from(BUCKET_DOCS)
+        .upload(caminho, arquivo, { upsert: false, contentType: arquivo.type })
+      if (erroUpload) { falhas.push({ nome: original.name, motivo: erroUpload.message }); continue }
+
+      const { error: erroLinha } = await sb.from('intervention_documents').insert({
+        subscription_id: dados.subscriptionId,
+        intervention_id: dados.interventionId,
+        tipo: 'foto',
+        titulo: original.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'Foto',
+        checklist_item: dados.item || null,
+        emitido_em: dados.emitidoEm || null,
+        arquivo_path: caminho,
+        arquivo_nome: original.name,
+        arquivo_bytes: arquivo.size,
+      })
+
+      if (erroLinha) {
+        // nao deixa arquivo orfao no bucket
+        await sb.storage.from(BUCKET_DOCS).remove([caminho])
+        falhas.push({ nome: original.name, motivo: erroLinha.message })
+        continue
+      }
+      enviadas++
+    } catch (e: any) {
+      falhas.push({ nome: original.name, motivo: e?.message || 'erro ao preparar o arquivo' })
+    }
+  }
+
+  dados.aoProgresso?.(total, total, '')
+  return { enviadas, falhas }
+}
+
+/**
+ * Um link assinado por foto, numa chamada so. O bucket e privado, e
+ * pedir um a um faria cinquenta idas ao servidor para montar a galeria.
+ */
+export async function urlsDasFotos(
+  sb: SupabaseClient,
+  docs: InterventionDocument[],
+  segundos = 3600,
+): Promise<Record<string, string>> {
+  const comArquivo = docs.filter(d => d.arquivo_path)
+  if (comArquivo.length === 0) return {}
+
+  const { data } = await sb.storage
+    .from(BUCKET_DOCS)
+    .createSignedUrls(comArquivo.map(d => d.arquivo_path as string), segundos)
+
+  const mapa: Record<string, string> = {}
+  ;(data || []).forEach((assinada: any, i: number) => {
+    if (assinada && assinada.signedUrl && comArquivo[i]) mapa[comArquivo[i].id] = assinada.signedUrl
+  })
+  return mapa
+}
+
+/** Aponta a foto para o item do checklist que ela prova, ou desfaz. */
+export async function marcarItemDaFoto(sb: SupabaseClient, docId: string, item: string | null) {
+  return sb.from('intervention_documents').update({ checklist_item: item || null }).eq('id', docId)
 }
 
 export function tamanhoLegivel(bytes?: number | null): string {
