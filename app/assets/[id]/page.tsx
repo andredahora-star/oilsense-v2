@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/useAuth'
 import Sidebar from '@/components/Sidebar'
 import TrendChart from '@/components/TrendChart'
 import {
-  getFichaDoAtivo, abrirDocumento, foraDoLimite, limitesPara,
+  getFichaDoAtivo, abrirDocumento, urlsDasFotos, foraDoLimite, limitesPara,
   ESTADO_LABEL, FAIXA_LABEL, FAIXA_BADGE, COR_FASE, faseDoEstado,
   TIPO_DOCUMENTO_LABEL, tamanhoLegivel, dataCurta,
   type Transformer, type Intervention, type LabAnalysis, type InterventionDocument,
@@ -21,6 +21,11 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [grandeza, setGrandeza] = useState<'rigidez'|'saturacao'|'acidez'>('rigidez')
+  // A ficha do ativo mostra uma amostra das fotos, nao o acervo. O acervo
+  // fica na intervencao: aqui uma campanha de quarenta fotos viraria um
+  // paredao na coluna e empurraria a serie de ensaios para fora da tela.
+  const [urlsFotos, setUrlsFotos] = useState<Record<string, string>>({})
+  const [verTodasAsFotos, setVerTodasAsFotos] = useState(false)
   const router = useRouter()
 
   useEffect(() => {
@@ -32,6 +37,14 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
       setCarregando(false)
     })
   }, [params.id])
+
+  useEffect(() => {
+    const soFotos = documentos.filter(d => d.tipo === 'foto')
+    if (soFotos.length === 0) { setUrlsFotos({}); return }
+    let vivo = true
+    urlsDasFotos(supabase, soFotos).then(m => { if (vivo) setUrlsFotos(m) })
+    return () => { vivo = false }
+  }, [documentos, supabase])
 
   async function verDocumento(doc: InterventionDocument) {
     const url = await abrirDocumento(supabase, doc)
@@ -158,20 +171,48 @@ export default function FichaDoAtivo({ params }: { params: { id: string } }) {
               <div style={{fontSize:'13px', fontWeight:600, marginBottom:'2px'}}>Registro fotografico</div>
               <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'14px'}}>
                 Fotos de todas as visitas, para comparar a evolucao de um ponto reparado.
+                {fotos.length > 0 && ' ' + fotos.length + (fotos.length === 1 ? ' foto no acervo.' : ' fotos no acervo.')}
               </div>
               {fotos.length === 0 ? (
                 <div style={{fontSize:'12px', color:'var(--text-muted)'}}>Nenhuma foto anexada ainda.</div>
-              ) : fotos.map(d => (
-                <div key={d.id} className="row-item" style={{cursor:'default'}}>
-                  <div style={{flex:1, minWidth:0}}>
-                    <div style={{fontSize:'12px', fontWeight:600}}>{d.titulo}</div>
-                    <div style={{fontSize:'11px', color:'var(--text-muted)'}}>
-                      {dataCurta(d.emitido_em || d.created_at)} - {tamanhoLegivel(d.arquivo_bytes)}
-                    </div>
+              ) : (
+                <>
+                  <div style={{
+                    display:'grid',
+                    gridTemplateColumns:'repeat(auto-fill, minmax(76px, 1fr))',
+                    gap:'6px',
+                  }}>
+                    {(verTodasAsFotos ? fotos : fotos.slice(0, 12)).map(d => (
+                      <div
+                        key={d.id}
+                        onClick={() => verDocumento(d)}
+                        title={(d.titulo || '') + ' - ' + dataCurta(d.emitido_em || d.created_at)
+                               + ' - ' + tamanhoLegivel(d.arquivo_bytes)}
+                        style={{
+                          aspectRatio:'1 / 1', borderRadius:'5px', overflow:'hidden',
+                          border:'1px solid var(--border)', background:'rgba(148,163,184,.12)',
+                          cursor:'zoom-in',
+                        }}
+                      >
+                        {urlsFotos[d.id] && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img src={urlsFotos[d.id]} alt={d.titulo}
+                               style={{width:'100%', height:'100%', objectFit:'cover', display:'block'}} />
+                        )}
+                      </div>
+                    ))}
                   </div>
-                  <button className="btn btn-secondary btn-sm" onClick={() => verDocumento(d)}>Abrir</button>
-                </div>
-              ))}
+                  {fotos.length > 12 && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      style={{marginTop:'10px'}}
+                      onClick={() => setVerTodasAsFotos(v => !v)}
+                    >
+                      {verTodasAsFotos ? 'Mostrar menos' : 'Ver as outras ' + (fotos.length - 12)}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </div>
 
