@@ -158,7 +158,12 @@ export default function InterventionDetail({ params }: { params: { id: string } 
               {intervencao.parque ? ' - ' + intervencao.parque : ''}
             </p>
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={() => router.push('/interventions')}>Voltar</button>
+          <div style={{display:'flex', gap:'8px'}}>
+            <button className="btn btn-primary btn-sm" onClick={() => router.push('/interventions/' + params.id + '/relatorio')}>
+              Relatorio da maquina
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={() => router.push('/interventions')}>Voltar</button>
+          </div>
         </header>
 
         <div className="page-body">
