@@ -1,204 +1,301 @@
 'use client'
+//
+// Dashboard
+//
+// Esta e a primeira tela que o cliente abre, e por isso ela nao responde
+// "quantas coisas existem" e sim "o que exige decisao hoje". Um numero
+// como "121 ativos monitorados" nao muda nada no dia de ninguem; ja
+// "10 de 121 com laudo" diz onde esta o buraco, e "2 fora de criterio"
+// diz onde agir.
+//
+// Os modulos vem do tenant: um parque sem redutores nao deve ver um card
+// de redutores vazio, porque card vazio parece sistema quebrado.
+//
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/useAuth'
 import Sidebar from '@/components/Sidebar'
-import TrendChart from '@/components/TrendChart'
+import MapaDaFrota from '@/components/MapaDaFrota'
+import {
+  getFleetStatus, FAIXA_LABEL, dataCurta,
+  type FleetRow, type Faixa,
+} from '@/lib/interventions'
 
-const fmtD = (d?: string) => d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : ''
+const COR_FAIXA: Record<string, string> = {
+  sem: 'rgba(148,163,184,.22)',
+  segue: '#10b981',
+  tratar: '#d97706',
+  substituir: '#dc2626',
+}
+
+interface Pendencia {
+  id: string
+  titulo: string
+  status: string | null
+  prazo: string | null
+  responsavel: string | null
+  prioridade: string | null
+}
+
+function atrasada(p: Pendencia): boolean {
+  if (!p.prazo || p.status === 'concluida') return false
+  return p.prazo < new Date().toISOString().slice(0, 10)
+}
 
 export default function Dashboard() {
-  const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
-  const [stats, setStats]   = useState({ assets:0, analyses:0, alerts:0, orders:0 })
-  const [recent, setRecent] = useState<any[]>([])
-  const [health, setHealth] = useState<any[]>([])
-  const [gbHealth, setGbHealth] = useState<any[]>([])
-  const [trend, setTrend] = useState<{ values: number[]; labels: string[]; name: string } | null>(null)
-  const [dataLoading, setDataLoading] = useState(true)
+  const { user, subId, company, loading, isAdmin, modulos, supabase } = useAuth()
+  const [frota, setFrota] = useState<FleetRow[]>([])
+  const [analises, setAnalises] = useState<any[]>([])
+  const [pendencias, setPendencias] = useState<Pendencia[]>([])
+  const [alertas, setAlertas] = useState<any[]>([])
+  const [redutores, setRedutores] = useState<any[]>([])
+  const [carregando, setCarregando] = useState(true)
   const router = useRouter()
+
+  const temRedutores = modulos?.redutores !== false
 
   useEffect(() => {
     if (!subId) return
-    Promise.all([
-      supabase.from('transformers').select('id',{count:'exact',head:true}).eq('subscription_id',subId),
-      supabase.from('gearboxes').select('id',{count:'exact',head:true}).eq('subscription_id',subId),
-      supabase.from('lab_analyses').select('id',{count:'exact',head:true}).eq('subscription_id',subId),
-      supabase.from('lube_analyses').select('id',{count:'exact',head:true}).eq('subscription_id',subId),
-      supabase.from('alerts').select('id',{count:'exact',head:true}).eq('subscription_id',subId).eq('resolved',false),
-      supabase.from('service_orders').select('id',{count:'exact',head:true}).eq('subscription_id',subId).eq('status','aberta'),
-      supabase.from('lab_analyses').select('*, transformers(identificacao)').eq('subscription_id',subId).order('created_at',{ascending:false}).limit(5),
-      supabase.from('transformers').select('*').eq('subscription_id',subId).order('health_score',{ascending:true}).limit(6),
-      supabase.from('gearboxes').select('*').eq('subscription_id',subId).order('health_score',{ascending:true}).limit(6),
-    ]).then(([t,g,a,la,al,o,rec,hlt,gbHlt])=>{
-      setStats({
-        assets: (t.count||0) + (g.count||0),
-        analyses: (a.count||0) + (la.count||0),
-        alerts: al.count||0,
-        orders: o.count||0,
-      })
-      setRecent(rec.data||[])
-      setHealth(hlt.data||[])
-      setGbHealth(gbHlt.data||[])
-      setDataLoading(false)
-    })
-  }, [subId])
+    let vivo = true
+    ;(async () => {
+      const [f, an, pend, al] = await Promise.all([
+        getFleetStatus(supabase, subId),
+        supabase.from('lab_analyses')
+          .select('*, transformers(identificacao,numero_serie)')
+          .eq('subscription_id', subId)
+          .order('data_coleta', { ascending: false, nullsFirst: false })
+          .limit(6),
+        supabase.from('service_orders').select('*').eq('subscription_id', subId),
+        supabase.from('alerts')
+          .select('*, transformers(identificacao)')
+          .eq('subscription_id', subId).eq('resolved', false)
+          .order('created_at', { ascending: false }),
+      ])
+      if (!vivo) return
+      setFrota(f)
+      setAnalises(an.data || [])
+      setPendencias((pend.data || []) as Pendencia[])
+      setAlertas(al.data || [])
 
-  // Tendência de H2 do ativo mais crítico
-  useEffect(() => {
-    const top = health[0]
-    if (!top) { setTrend(null); return }
-    supabase.from('lab_analyses').select('h2,data_coleta').eq('transformer_id', top.id).order('data_coleta', { ascending: true })
-      .then(({ data }: any) => {
-        const pts = (data || []).filter((a: any) => a.h2 != null)
-        if (pts.length < 2) { setTrend(null); return }
-        setTrend({ values: pts.map((p: any) => Number(p.h2)), labels: pts.map((p: any) => fmtD(p.data_coleta)), name: top.identificacao || top.numero_serie || 'Ativo' })
-      })
-  }, [health])
+      if (temRedutores) {
+        const { data } = await supabase.from('gearboxes').select('*')
+          .eq('subscription_id', subId).order('health_score', { ascending: true }).limit(6)
+        if (vivo) setRedutores(data || [])
+      }
+      if (vivo) setCarregando(false)
+    })()
+    return () => { vivo = false }
+  }, [subId, temRedutores])
 
-  if (loading || (subId && dataLoading)) return (
+  if (loading || (subId && carregando)) return (
     <div className="loading-screen"><div className="spinner" /><span className="loading-text">Carregando OilSense...</span></div>
   )
 
-  const statCards = [
-    { label:'Ativos Monitorados', value:stats.assets,   color:'#3b82f6', bg:'rgba(59,130,246,.08)',  icon:'⬡', href:'/assets' },
-    { label:'Analises',           value:stats.analyses, color:'#a78bfa', bg:'rgba(167,139,250,.08)', icon:'⬡', href:'/analyses' },
-    { label:'Alertas Ativos',     value:stats.alerts,   color:stats.alerts>0?'#f87171':'#10b981', bg:stats.alerts>0?'rgba(239,68,68,.08)':'rgba(30,164,101,.08)', icon:'△', href:'/alerts' },
-    { label:'OS Abertas',         value:stats.orders,   color:stats.orders>0?'#fbbf24':'#10b981', bg:stats.orders>0?'rgba(245,158,11,.08)':'rgba(30,164,101,.08)', icon:'⚙', href:'/orders' },
+  const total = frota.length
+  const comLaudo = frota.filter(m => m.ultima_faixa).length
+  const foraDeCriterio = frota.filter(m => m.ultima_faixa === 'tratar' || m.ultima_faixa === 'substituir')
+  const emAberto = pendencias.filter(p => p.status !== 'concluida')
+  const atrasadas = emAberto.filter(atrasada)
+  const cobertura = total ? Math.round((comLaudo / total) * 100) : 0
+
+  // O que exige decisao: fluido fora de criterio primeiro, depois a
+  // pendencia que estourou o prazo. Sem nada disso, a tela diz que nao ha
+  // nada a decidir — e isso tambem e informacao.
+  const decisoes: { tag: string; motivo: string; cor: string; ir: () => void }[] = [
+    ...foraDeCriterio.map(m => ({
+      tag: m.identificacao || m.numero_serie || 'Ativo',
+      motivo: 'Fluido em ' + (m.ultima_faixa ? FAIXA_LABEL[m.ultima_faixa as Faixa] : '--').toLowerCase() +
+              (m.ultima_coleta ? ' — coleta de ' + dataCurta(m.ultima_coleta) : ''),
+      cor: COR_FAIXA[m.ultima_faixa || 'sem'],
+      ir: () => router.push('/assets/' + m.transformer_id),
+    })),
+    ...atrasadas.map(p => ({
+      tag: p.titulo,
+      motivo: 'Pendencia vencida em ' + dataCurta(p.prazo) +
+              (p.responsavel ? ' — com ' + p.responsavel : ''),
+      cor: '#dc2626',
+      ir: () => router.push('/orders'),
+    })),
   ]
 
-  const scoreColor = (s:number) => s >= 85 ? '#10b981' : s >= 70 ? '#fbbf24' : '#ef4444'
+  const cards = [
+    {
+      rotulo: 'Cobertura da frota', valor: comLaudo + ' de ' + total,
+      nota: cobertura + '% com analise de oleo',
+      cor: cobertura >= 50 ? '#10b981' : '#c2740a', href: '/assets',
+    },
+    {
+      rotulo: 'Fora de criterio', valor: String(foraDeCriterio.length),
+      nota: foraDeCriterio.length ? 'exigem tratamento do fluido' : 'nenhuma maquina fora',
+      cor: foraDeCriterio.length ? '#dc2626' : '#10b981', href: '/analyses',
+    },
+    {
+      rotulo: 'Alertas abertos', valor: String(alertas.length),
+      nota: alertas.length ? 'nao resolvidos' : 'nenhum alerta aberto',
+      cor: alertas.length ? '#dc2626' : '#10b981', href: '/alerts',
+    },
+    {
+      rotulo: 'Pendencias', valor: String(emAberto.length),
+      nota: atrasadas.length ? atrasadas.length + ' fora do prazo' : 'nenhuma atrasada',
+      cor: atrasadas.length ? '#dc2626' : emAberto.length ? '#c2740a' : '#10b981', href: '/orders',
+    },
+  ]
 
   return (
     <div className="app-layout">
-      <Sidebar email={user?.email} company={company} isAdmin={isAdmin} alertCount={stats.alerts} />
+      <Sidebar email={user?.email} company={company} isAdmin={isAdmin} alertCount={alertas.length} />
       <main className="main-content">
         <header className="page-header">
           <div>
-            <h1 className="page-title">Ola, {company || user?.email?.split('@')[0]}!</h1>
+            <h1 className="page-title">{company || 'Campo Largo'}</h1>
             <p className="page-subtitle">
-              {recent[0]?.data_coleta
-                ? 'Ultima analise: ' + new Date(recent[0].data_coleta+'T00:00:00').toLocaleDateString('pt-BR')
-                : 'Importe os primeiros laudos para comecar o monitoramento'}
+              {analises[0]?.data_coleta
+                ? 'Ultima coleta registrada: ' + dataCurta(analises[0].data_coleta)
+                : 'Nenhuma analise registrada ainda'}
             </p>
           </div>
-          <button className="btn btn-primary btn-sm" onClick={()=>router.push('/import')}>
+          <button className="btn btn-primary btn-sm" onClick={() => router.push('/import')}>
             Importar Laudos
           </button>
         </header>
 
         <div className="page-body">
           <div className="stat-grid">
-            {statCards.map(s => (
-              <div key={s.label} className="stat-card" onClick={()=>router.push(s.href)}>
-                <div className="stat-icon" style={{background:s.bg}}>
-                  <span style={{color:s.color,fontSize:'13px'}}>{s.icon}</span>
-                </div>
-                <div className="stat-value" style={{color:s.color}}>{s.value}</div>
-                <div className="stat-label">{s.label}</div>
+            {cards.map(c => (
+              <div key={c.rotulo} className="stat-card" onClick={() => router.push(c.href)}>
+                <div className="stat-value" style={{ color: c.cor }}>{c.valor}</div>
+                <div className="stat-label">{c.rotulo}</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>{c.nota}</div>
               </div>
             ))}
           </div>
 
-          {trend && (
-            <div className="card" style={{marginBottom:'16px'}}>
-              <div className="trend-head">
-                <span style={{fontSize:'12px',fontWeight:'700',color:'var(--text)',textTransform:'uppercase',letterSpacing:'.08em'}}>Tendência de H2 — {trend.name}</span>
-                <button className="btn btn-secondary btn-sm" onClick={()=>{const t=health[0];if(t)router.push('/analyses?transformer='+t.id)}}>Ver análises</button>
-              </div>
-              <TrendChart values={trend.values} labels={trend.labels} color="#2563eb" />
+          {/* O que exige decisao */}
+          <div className="card card-lg" style={{ marginBottom: '20px' }}>
+            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '2px' }}>Exige decisao</div>
+            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '14px' }}>
+              Maquina com fluido fora de criterio e pendencia com prazo vencido. O que nao esta
+              aqui nao precisa de voce hoje.
             </div>
-          )}
-
-          <div className="two-col">
-            <div className="card card-lg">
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'16px'}}>
-                <span style={{fontSize:'12px',fontWeight:'700',color:'var(--text)',textTransform:'uppercase',letterSpacing:'.08em'}}>Saude dos Transformadores</span>
-                <button className="btn btn-secondary btn-sm" onClick={()=>router.push('/assets')}>Ver todos</button>
+            {decisoes.length === 0 ? (
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                Nada exigindo decisao no momento.
               </div>
-              {health.length === 0 ? (
-                <div className="empty-state" style={{padding:'28px'}}>
-                  <div className="empty-title">Nenhum ativo cadastrado</div>
-                  <div className="empty-text">Importe laudos DGA para cadastrar transformadores</div>
+            ) : decisoes.map((d, i) => (
+              <div key={i} className="row-item" onClick={d.ir}>
+                <div style={{ width: '8px', height: '30px', borderRadius: '4px', flexShrink: 0, background: d.cor }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '12px', fontWeight: 600 }}>{d.tag}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{d.motivo}</div>
                 </div>
-              ) : health.map(t => {
-                const score = t.health_score || 0
-                const color = scoreColor(score)
-                return (
-                  <div key={t.id} style={{marginBottom:'12px',cursor:'pointer'}} onClick={()=>router.push('/assets')}>
-                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'5px'}}>
-                      <span style={{fontSize:'13px',fontWeight:'500'}}>{t.identificacao||t.numero_serie}</span>
-                      <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
-                        <span style={{fontSize:'13px',fontWeight:'700',color}}>{score}</span>
-                        <span className={'badge badge-' + (t.status||'normal')} style={{fontSize:'10px',padding:'1px 7px'}}>{t.status||'normal'}</span>
-                      </div>
+              </div>
+            ))}
+          </div>
+
+          <MapaDaFrota
+            frota={frota}
+            titulo="Mapa da frota"
+            explicacao="Um quadrado por aerogerador, uma linha por circuito. A cor e a condicao do fluido; o quadrado cinza e a maquina que ainda nao tem analise. Clique para abrir a ficha."
+            cor={m => COR_FAIXA[m.ultima_faixa || 'sem']}
+            rotulo={m => (m.identificacao || '') +
+              (m.ultima_faixa ? ' — ' + FAIXA_LABEL[m.ultima_faixa as Faixa] : ' — sem analise')}
+            destacar={m => m.ultima_faixa === 'tratar' || m.ultima_faixa === 'substituir'}
+            aoClicar={m => router.push('/assets/' + m.transformer_id)}
+            legenda={[
+              { cor: COR_FAIXA.sem, rotulo: 'Sem analise' },
+              { cor: COR_FAIXA.segue, rotulo: 'Faixa 1 - Segue' },
+              { cor: COR_FAIXA.tratar, rotulo: 'Faixa 2 - Tratar' },
+              { cor: COR_FAIXA.substituir, rotulo: 'Faixa 3 - Substituir' },
+            ]}
+          />
+
+          <div className="two-col" style={{ marginTop: '20px' }}>
+            <div className="card card-lg">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600 }}>Ultimas analises</span>
+                <button className="btn btn-secondary btn-sm" onClick={() => router.push('/analyses')}>Ver todas</button>
+              </div>
+              {analises.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Nenhuma analise registrada.</div>
+              ) : analises.map(a => (
+                <div key={a.id} className="row-item"
+                     onClick={() => router.push('/analyses?transformer=' + a.transformer_id)}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '12px', fontWeight: 600 }}>
+                      {a.transformers?.identificacao || a.transformers?.numero_serie || 'Transformador'}
                     </div>
-                    <div className="health-bar-wrap">
-                      <div className="health-bar-fill" style={{width:score+'%', background:color}} />
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                      {dataCurta(a.data_coleta)}
+                      {a.numero_laudo ? ' · laudo ' + a.numero_laudo : ''}
+                      {a.oil_type ? ' · ' + a.oil_type : ''}
                     </div>
                   </div>
-                )
-              })}
+                  {a.faixa && (
+                    <span className={'badge badge-' +
+                      (a.faixa === 'substituir' ? 'critico' : a.faixa === 'tratar' ? 'atencao' : 'normal')}>
+                      {FAIXA_LABEL[a.faixa as Faixa]}
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
 
             <div className="card card-lg">
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'16px'}}>
-                <span style={{fontSize:'12px',fontWeight:'700',color:'var(--text)',textTransform:'uppercase',letterSpacing:'.08em'}}>Ultimas Analises</span>
-                <button className="btn btn-secondary btn-sm" onClick={()=>router.push('/analyses')}>Ver todas</button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600 }}>Pendencias abertas</span>
+                <button className="btn btn-secondary btn-sm" onClick={() => router.push('/orders')}>Ver todas</button>
               </div>
-              {recent.length === 0 ? (
-                <div className="empty-state" style={{padding:'28px'}}>
-                  <div className="empty-title">Nenhuma analise importada</div>
-                  <div className="empty-text">Importe seus laudos DGA para ver os resultados aqui</div>
-                </div>
-              ) : recent.map(a => (
-                <div key={a.id} className="row-item" style={{padding:'9px 12px',marginBottom:'4px',cursor:'pointer'}} onClick={()=>router.push('/analyses')}>
-                  <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontSize:'13px',fontWeight:'600',marginBottom:'2px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
-                      {a.transformers?.identificacao||'Transformador'}
-                    </div>
-                    <div style={{fontSize:'11px',color:'var(--text-muted)'}}>
-                      {a.data_coleta ? new Date(a.data_coleta+'T00:00:00').toLocaleDateString('pt-BR') : '-'} · {a.oil_type||'Mineral'}
+              {emAberto.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Nenhuma pendencia aberta.</div>
+              ) : emAberto.slice(0, 6).map(p => (
+                <div key={p.id} className="row-item" onClick={() => router.push('/orders')}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '12px', fontWeight: 600 }}>{p.titulo}</div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                      {p.responsavel || 'sem responsavel'}
+                      {p.prazo ? ' · prazo ' + dataCurta(p.prazo) : ' · sem prazo'}
                     </div>
                   </div>
-                  <span className={'badge badge-' + (a.severity||'normal')}>{a.severity||'normal'}</span>
+                  {atrasada(p) && <span className="badge badge-critico">Atrasada</span>}
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="card card-lg" style={{marginTop:'16px'}}>
-            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'16px'}}>
-              <span style={{fontSize:'12px',fontWeight:'700',color:'var(--text)',textTransform:'uppercase',letterSpacing:'.08em'}}>Saude dos Redutores</span>
-              <button className="btn btn-secondary btn-sm" onClick={()=>router.push('/gearboxes')}>Ver todos</button>
-            </div>
-            {gbHealth.length === 0 ? (
-              <div className="empty-state" style={{padding:'28px'}}>
-                <div className="empty-title">Nenhum redutor cadastrado</div>
-                <div className="empty-text">Importe laudos de óleo lubrificante para cadastrar redutores</div>
+          {/* Redutores so aparecem para quem tem o modulo: card vazio
+              passa a impressao de sistema quebrado. */}
+          {temRedutores && (
+            <div className="card card-lg" style={{ marginTop: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600 }}>Saude dos redutores</span>
+                <button className="btn btn-secondary btn-sm" onClick={() => router.push('/gearboxes')}>Ver todos</button>
               </div>
-            ) : (
-              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill, minmax(220px, 1fr))',gap:'14px'}}>
-                {gbHealth.map(g => {
-                  const score = g.health_score || 0
-                  const color = scoreColor(score)
-                  return (
-                    <div key={g.id} style={{cursor:'pointer'}} onClick={()=>router.push('/lube-analyses?gearbox='+g.id)}>
-                      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'5px'}}>
-                        <span style={{fontSize:'13px',fontWeight:'500'}}>{g.identificacao||g.numero_serie}</span>
-                        <div style={{display:'flex',alignItems:'center',gap:'8px'}}>
-                          <span style={{fontSize:'13px',fontWeight:'700',color}}>{score}</span>
-                          <span className={'badge badge-' + (g.status||'normal')} style={{fontSize:'10px',padding:'1px 7px'}}>{g.status||'normal'}</span>
+              {redutores.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Nenhum redutor cadastrado. Importe laudos de oleo lubrificante para cadastra-los.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '14px' }}>
+                  {redutores.map(g => {
+                    const score = g.health_score || 0
+                    const cor = score >= 85 ? '#10b981' : score >= 70 ? '#c2740a' : '#dc2626'
+                    return (
+                      <div key={g.id} style={{ cursor: 'pointer' }}
+                           onClick={() => router.push('/lube-analyses?gearbox=' + g.id)}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 500 }}>{g.identificacao || g.numero_serie}</span>
+                          <span style={{ fontSize: '13px', fontWeight: 700, color: cor }}>{score}</span>
+                        </div>
+                        <div className="health-bar-wrap">
+                          <div className="health-bar-fill" style={{ width: score + '%', background: cor }} />
                         </div>
                       </div>
-                      <div className="health-bar-wrap">
-                        <div className="health-bar-fill" style={{width:score+'%', background:color}} />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </main>
     </div>
