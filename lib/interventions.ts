@@ -407,9 +407,19 @@ export interface ChecklistTemplate {
   gatilho: string | null
   descricao: string | null
   ativo: boolean
+  /** O modelo base que entra sozinho quando uma intervencao e aberta. */
+  padrao?: boolean
 }
 
 export const BLOCO_LABEL: Record<string, string> = {
+  // PO-OS-CL-003 — preventiva com a maquina em operacao
+  instrumentos: 'Instrumentos',
+  condutores: 'Condutores',
+  torque: 'Torque',
+  estrutural: 'Inspecao estrutural',
+  protecoes: 'Protecoes intrinsecas',
+  eletromecanicos: 'Eletromecanicos',
+  // PO-OS-CL-001 — intervencao de reparo em dois dias
   liberacao: 'Portao de liberacao (Anexo D)',
   dia1_manha: 'Dia 1 - manha: acesso, liberacao e limpeza',
   dia1_tarde: 'Dia 1 - tarde: inspecao, dispositivos e reaperto',
@@ -427,6 +437,18 @@ export async function listarTemplates(sb: SupabaseClient, tipo?: 'base' | 'condi
   if (tipo) q = q.eq('tipo', tipo)
   const { data } = await q
   return (data || []) as ChecklistTemplate[]
+}
+
+/**
+ * O modelo base que entra sozinho ao abrir uma intervencao.
+ *
+ * Antes era o primeiro por codigo, o que prendia toda intervencao nova ao
+ * procedimento de reparo. Agora quem decide e a marcacao `padrao` no banco;
+ * o primeiro por codigo so vale se ninguem estiver marcado.
+ */
+export async function modeloPadrao(sb: SupabaseClient): Promise<ChecklistTemplate | null> {
+  const base = await listarTemplates(sb, 'base')
+  return base.find(t => t.padrao) || base[0] || null
 }
 
 /** Copia os itens do modelo para a intervencao. Nao duplica o que ja esta la. */
@@ -510,7 +532,7 @@ export async function criarIntervencao(
   const id = data && data[0] ? data[0].id : null
   if (!id) return { id: null, erro: 'A intervencao foi criada mas nao retornou id.' }
 
-  const base = (await listarTemplates(sb, 'base'))[0]
+  const base = await modeloPadrao(sb)
   if (base) await aplicarTemplate(sb, id, base.id, 'base')
 
   return { id, erro: null }
