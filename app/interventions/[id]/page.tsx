@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/useAuth'
 import Sidebar from '@/components/Sidebar'
+import FotosDaIntervencao from '@/components/FotosDaIntervencao'
 import {
   getIntervention, setEstado, responderChecklist,
   ESTADOS, ESTADO_LABEL, ESTADO_DONO, faseDoEstado, COR_FASE, dataCurta,
@@ -132,6 +133,11 @@ export default function InterventionDetail({ params }: { params: { id: string } 
       </div>
     )
   }
+
+  // A foto tem area propria logo abaixo: a lista de documentos fica com
+  // o que se abre e se le, e nao com cinquenta linhas de JPG.
+  const fotos = documentos.filter(d => d.tipo === 'foto')
+  const outrosDocumentos = documentos.filter(d => d.tipo !== 'foto')
 
   const respondidos = checklist.filter(c => c.resposta).length
   const blocos = checklist
@@ -344,8 +350,8 @@ export default function InterventionDetail({ params }: { params: { id: string } 
           <div className="card" style={{padding:'18px', marginTop:'20px'}}>
             <div style={{fontSize:'13px', fontWeight:600, marginBottom:'2px'}}>Documentos</div>
             <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'14px'}}>
-              RDO, laudos, relatorios, ART, certificados e fotos desta intervencao. Os arquivos ficam
-              privados ao cliente.
+              RDO, laudos, relatorios, ART e certificados desta intervencao. Os arquivos ficam
+              privados ao cliente. Foto tem area propria, logo abaixo.
             </div>
 
             <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(170px, 1fr))', gap:'10px', marginBottom:'12px'}}>
@@ -361,7 +367,9 @@ export default function InterventionDetail({ params }: { params: { id: string } 
               <div>
                 <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'4px'}}>Tipo</div>
                 <select className="input select" value={docTipo} onChange={e => setDocTipo(e.target.value as TipoDocumento)}>
-                  {TIPOS_DOCUMENTO.map(t => <option key={t} value={t}>{TIPO_DOCUMENTO_LABEL[t]}</option>)}
+                  {TIPOS_DOCUMENTO.filter(t => t !== 'foto').map(t => (
+                    <option key={t} value={t}>{TIPO_DOCUMENTO_LABEL[t]}</option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -383,9 +391,9 @@ export default function InterventionDetail({ params }: { params: { id: string } 
             </button>
 
             <div style={{marginTop:'18px'}}>
-              {documentos.length === 0 ? (
+              {outrosDocumentos.length === 0 ? (
                 <div style={{fontSize:'12px', color:'var(--text-muted)'}}>Nenhum documento anexado ainda.</div>
-              ) : documentos.map(d => (
+              ) : outrosDocumentos.map(d => (
                 <div key={d.id} className="row-item" style={{cursor:'default'}}>
                   <div style={{flex:1, minWidth:0}}>
                     <div style={{fontSize:'12px', fontWeight:600}}>{d.titulo}</div>
@@ -402,6 +410,16 @@ export default function InterventionDetail({ params }: { params: { id: string } 
               ))}
             </div>
           </div>
+
+          <FotosDaIntervencao
+            supabase={supabase}
+            subscriptionId={intervencao.subscription_id}
+            interventionId={params.id}
+            emitidoEm={intervencao.programada_para}
+            fotos={fotos}
+            checklist={checklist}
+            aoMudar={recarregar}
+          />
         </div>
       </main>
     </div>
