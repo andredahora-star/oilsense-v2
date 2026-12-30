@@ -65,7 +65,9 @@ export default function Dashboard() {
           .eq('subscription_id', subId)
           .order('data_coleta', { ascending: false, nullsFirst: false })
           .limit(6),
-        supabase.from('service_orders').select('*').eq('subscription_id', subId),
+        (isAdmin
+          ? supabase.from('service_orders').select('*').eq('subscription_id', subId)
+          : supabase.from('service_orders').select('*').eq('subscription_id', subId).eq('interno', false)),
         supabase.from('alerts')
           .select('*, transformers(identificacao)')
           .eq('subscription_id', subId).eq('resolved', false)
@@ -85,7 +87,7 @@ export default function Dashboard() {
       if (vivo) setCarregando(false)
     })()
     return () => { vivo = false }
-  }, [subId, temRedutores])
+  }, [subId, temRedutores, isAdmin])
 
   if (loading || (subId && carregando)) return (
     <div className="loading-screen"><div className="spinner" /><span className="loading-text">Carregando OilSense...</span></div>
@@ -195,14 +197,14 @@ export default function Dashboard() {
           <MapaDaFrota
             frota={frota}
             titulo="Mapa da frota"
-            explicacao="Um quadrado por aerogerador, uma linha por circuito. A cor e a condicao do fluido; o quadrado cinza e a maquina que ainda nao tem analise. Clique para abrir a ficha."
+            explicacao="O parque inteiro esta cadastrado aqui: um quadrado por aerogerador, uma linha por circuito. A cor e a condicao do fluido; o cinza e a maquina que ainda nao tem diagnostico. Clique para abrir a ficha."
             cor={m => COR_FAIXA[m.ultima_faixa || 'sem']}
             rotulo={m => (m.identificacao || '') +
               (m.ultima_faixa ? ' — ' + FAIXA_LABEL[m.ultima_faixa as Faixa] : ' — sem analise')}
             destacar={m => m.ultima_faixa === 'tratar' || m.ultima_faixa === 'substituir'}
             aoClicar={m => router.push('/assets/' + m.transformer_id)}
             legenda={[
-              { cor: COR_FAIXA.sem, rotulo: 'Sem analise' },
+              { cor: COR_FAIXA.sem, rotulo: 'Sem diagnostico' },
               { cor: COR_FAIXA.segue, rotulo: 'Faixa 1 - Segue' },
               { cor: COR_FAIXA.tratar, rotulo: 'Faixa 2 - Tratar' },
               { cor: COR_FAIXA.substituir, rotulo: 'Faixa 3 - Substituir' },
