@@ -46,8 +46,10 @@ export default function MapaDaFrota({
 
   return (
     <div className="card" style={{marginBottom:'20px', padding:'18px'}}>
-      <div style={{fontSize:'13px', fontWeight:600, marginBottom:'4px'}}>{titulo}</div>
-      <div style={{fontSize:'12px', color:'var(--text-muted)', marginBottom:'14px'}}>{explicacao}</div>
+      {/* Em apresentacao o mapa entra sem titulo nem explicacao: o texto
+          esta na tela em volta. Titulo vazio nao deve deixar buraco. */}
+      {titulo && <div style={{fontSize:'13px', fontWeight:600, marginBottom:'4px'}}>{titulo}</div>}
+      {explicacao && <div style={{fontSize:'12px', color:'var(--text-muted)', marginBottom:'14px'}}>{explicacao}</div>}
 
       {circuitos.map(({circuito, maquinas}) => (
         <div key={circuito} style={{display:'flex', alignItems:'center', gap:'8px', marginBottom:'4px'}}>
