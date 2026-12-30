@@ -65,6 +65,28 @@ export function faseDoEstado(estado?: string | null): 'parado' | 'campo' | 'labo
   return 'campo'
 }
 
+/**
+ * A partir de 'devolvido' a maquina ja voltou para o contratante e o que
+ * esta registrado deixa de ser rascunho: o checklist e os anexos passam a
+ * ser a prova do que foi feito em campo, e e essa prova que sustenta a
+ * medicao. Dai em diante o cliente le e nao escreve.
+ *
+ * O admin continua podendo corrigir, porque erro de digitacao existe e
+ * trancar quem emitiu o documento nao protege ninguem.
+ */
+export const ESTADOS_DE_REGISTRO_FECHADO: Estado[] = [
+  'devolvido',
+  'amostra_em_laboratorio',
+  'laudo_recebido',
+  'classificado',
+  'dossie_fechado',
+]
+
+export function registroTravado(estado?: string | null, isAdmin?: boolean): boolean {
+  if (isAdmin) return false
+  return ESTADOS_DE_REGISTRO_FECHADO.includes(estado as Estado)
+}
+
 export const COR_FASE: Record<ReturnType<typeof faseDoEstado>, string> = {
   parado: '#cbd5e1',
   campo: '#d97706',
