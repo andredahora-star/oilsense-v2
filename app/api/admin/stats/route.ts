@@ -7,6 +7,20 @@ export const fetchCache = 'force-no-store'
 export const revalidate = 0
 
 export async function GET(req: NextRequest) {
+  try {
+    return await responder(req)
+  } catch (err: any) {
+    // Sem isto a rota devolvia 500 com corpo vazio, e a tela mostrava
+    // zero cliente sem dizer por que. Erro que nao se explica custa horas.
+    console.error('[admin/stats]', err)
+    return NextResponse.json(
+      { error: 'falha ao montar o painel', detalhe: err?.message || String(err) },
+      { status: 500 },
+    )
+  }
+}
+
+async function responder(req: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
   const supabase = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
@@ -27,11 +41,29 @@ export async function GET(req: NextRequest) {
   // Anexa o email de cada cliente (fica em auth.users, não em subscriptions)
   // e a lista de membros (com o mesmo nivel de acesso) da empresa.
   const subsWithEmail = await Promise.all(subscriptions.map(async (s: any) => {
-    const [{ data }, { data: members }] = await Promise.all([
-      supabase.auth.admin.getUserById(s.user_id),
-      supabase.from('subscription_members').select('id, user_id, email, created_at').eq('subscription_id', s.id).order('created_at', { ascending: true }),
+    // Assinatura sem user_id existe — a criada por migracao, por exemplo.
+    // getUserById com nulo lanca, e um cliente sem dono derrubava a lista
+    // inteira. Cada pedaco que falha vira ausencia daquele pedaco, nao
+    // ausencia do painel.
+    const [email, members] = await Promise.all([
+      (async () => {
+        if (!s.user_id) return null
+        try {
+          const { data } = await supabase.auth.admin.getUserById(s.user_id)
+          return data?.user?.email || null
+        } catch { return null }
+      })(),
+      (async () => {
+        const { data, error } = await supabase
+          .from('subscription_members')
+          .select('id, user_id, email, created_at')
+          .eq('subscription_id', s.id)
+          .order('created_at', { ascending: true })
+        if (error) { console.error('[admin/stats] subscription_members:', error.message); return [] }
+        return data || []
+      })(),
     ])
-    return { ...s, email: data?.user?.email || null, members: members || [] }
+    return { ...s, email, members }
   }))
 
   const stats: Record<string, any> = {}
@@ -47,6 +79,7 @@ export async function GET(req: NextRequest) {
 
   const { data: recentErrors } = await supabase
     .from('error_logs').select('*').order('created_at', { ascending: false }).limit(15)
+    .then(r => r, () => ({ data: [] as any[] }))
 
   return NextResponse.json({ subscriptions: subsWithEmail, stats, recent_errors: recentErrors || [] }, {
     headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
