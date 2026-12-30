@@ -4,7 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import Image from 'next/image'
 import InstallButton from './InstallButton'
-import { TENANT_KEY, resolverTenant, type Modulos } from '@/lib/useAuth'
+import { TENANT_KEY, resolverTenant, modoCliente, verComoCliente, type Modulos } from '@/lib/useAuth'
 
 const icoBurger = '<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
 
@@ -54,6 +54,13 @@ export default function Sidebar({
   const [tenants, setTenants] = useState<{id:string; company_name:string|null}[]>([])
   const [modulos, setModulos] = useState<Modulos>({})
   const [tenantAtual, setTenantAtual] = useState<string>('')
+  // A conta e admin de verdade? O isAdmin que chega por prop ja vem
+  // desligado no modo espelho, entao a barra precisa da verdade separada
+  // para saber que tem de oferecer a saida.
+  const [contaAdmin, setContaAdmin] = useState(false)
+  const [espelho, setEspelho] = useState(false)
+
+  useEffect(() => { setEspelho(modoCliente()) }, [])
 
   useEffect(() => {
     setImpersonating(sessionStorage.getItem('impersonating'))
@@ -63,8 +70,9 @@ export default function Sidebar({
   // caia num cliente arbitrario, por isso o seletor abaixo. O mesmo
   // resolvedor diz quais modulos o cliente enxerga.
   useEffect(() => {
-    resolverTenant(supabase).then(({ tenant, todos }) => {
+    resolverTenant(supabase).then(({ tenant, todos, contaAdmin }) => {
       setTenants(todos)
+      setContaAdmin(contaAdmin)
       setModulos(tenant ? tenant.modulos : {})
       const guardado = localStorage.getItem(TENANT_KEY)
       const valido = guardado && todos.some(t => t.id === guardado)
@@ -127,6 +135,29 @@ export default function Sidebar({
               <option key={t.id} value={t.id}>{t.company_name || t.id}</option>
             ))}
           </select>
+        </div>
+      )}
+
+      {/* Espelho: ver a propria plataforma como o cliente vai ver. */}
+      {espelho && (
+        <div style={{margin:'0 12px 12px', padding:'9px 11px', background:'rgba(217,119,6,.12)', border:'1px solid rgba(217,119,6,.3)', borderRadius:'8px', fontSize:'11px', color:'#b45309', lineHeight:1.45}}>
+          <strong>Voce esta vendo como o cliente.</strong><br/>
+          Custos escondidos e registro devolvido so leitura.{' '}
+          <button onClick={() => verComoCliente(false)} style={{background:'none',border:'none',color:'#b45309',textDecoration:'underline',cursor:'pointer',fontSize:'11px',padding:0,fontWeight:700}}>
+            voltar ao admin
+          </button>
+        </div>
+      )}
+
+      {contaAdmin && !espelho && tenantAtual && (
+        <div style={{margin:'0 12px 12px'}}>
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{width:'100%', fontSize:'11px'}}
+            onClick={() => verComoCliente(true)}
+          >
+            Ver como o cliente
+          </button>
         </div>
       )}
 
