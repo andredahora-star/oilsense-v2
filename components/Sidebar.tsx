@@ -150,13 +150,20 @@ export default function Sidebar({
       )}
 
       {contaAdmin && !espelho && tenantAtual && (
-        <div style={{margin:'0 12px 12px'}}>
+        <div style={{margin:'0 12px 12px', display:'flex', flexDirection:'column', gap:'6px'}}>
           <button
             className="btn btn-secondary btn-sm"
             style={{width:'100%', fontSize:'11px'}}
             onClick={() => verComoCliente(true)}
           >
             Ver como o cliente
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{width:'100%', fontSize:'11px'}}
+            onClick={() => { setOpen(false); router.push('/apresentacao') }}
+          >
+            Modo apresentacao
           </button>
         </div>
       )}
