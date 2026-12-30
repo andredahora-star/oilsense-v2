@@ -35,6 +35,12 @@ const COR_FAIXA: Record<string, string> = {
 
 interface Vitrine {
   maquina: FleetRow
+  /**
+   * Quando a equipe de fato executou. Nao usar estado_em: aquilo e a hora
+   * da ultima mudanca de estado no banco, que pode ser muito depois do
+   * campo — e numa tela que o cliente le, data errada custa caro.
+   */
+  executadaEm: string | null
   respondidos: number
   totalItens: number
   fotos: number
@@ -84,13 +90,14 @@ export default function Apresentacao() {
       const comIntervencao = f.filter(m => m.intervention_id)
       let melhor: Vitrine | null = null
       for (const m of comIntervencao) {
-        const [{ checklist }, docs] = await Promise.all([
+        const [{ intervencao, checklist }, docs] = await Promise.all([
           getIntervention(supabase, m.intervention_id!),
           listarDocumentos(supabase, m.intervention_id!),
         ])
         const fotos = docs.filter(d => d.tipo === 'foto').length
         const cand: Vitrine = {
           maquina: m,
+          executadaEm: intervencao?.concluida_em || intervencao?.iniciada_em || intervencao?.programada_para || null,
           respondidos: checklist.filter(c => c.resposta).length,
           totalItens: checklist.length,
           fotos,
@@ -225,12 +232,13 @@ export default function Apresentacao() {
               <Numero valor={String(vitrine.naoConformes)}
                       rotulo={vitrine.naoConformes === 1 ? 'nao conformidade registrada' : 'nao conformidades registradas'}
                       cor={vitrine.naoConformes ? '#d97706' : undefined} />
-              <Numero valor={String(vitrine.documentos)} rotulo="documentos anexados" />
+              <Numero valor={String(vitrine.documentos)}
+                      rotulo={vitrine.documentos === 1 ? 'documento anexado' : 'documentos anexados'} />
             </div>
 
             <div className="card" style={{ padding: '20px 22px', maxWidth: '760px' }}>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.75 }}>
-                <div>Data da execucao: <b style={{ color: 'var(--text)' }}>{dataCurta(vitrine.maquina.estado_em)}</b></div>
+                <div>Data da execucao: <b style={{ color: 'var(--text)' }}>{dataCurta(vitrine.executadaEm)}</b></div>
                 <div>Condicao do fluido: <b style={{ color: 'var(--text)' }}>
                   {vitrine.maquina.ultima_faixa ? FAIXA_LABEL[vitrine.maquina.ultima_faixa as Faixa] : 'sem analise'}
                 </b>{vitrine.maquina.ultima_coleta ? ', coleta de ' + dataCurta(vitrine.maquina.ultima_coleta) : ''}</div>
