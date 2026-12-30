@@ -45,17 +45,26 @@ export default function Pendencias() {
 
   async function load() {
     if (!subId) return
+    // Pendencia interna e assunto nosso — compra de material, nota fiscal,
+    // tramite com parceiro. O cliente nao recebe nem a linha.
+    let q = supabase.from('service_orders')
+      .select('*, transformers(id,identificacao,numero_serie), gearboxes(id,identificacao,numero_serie)')
+      .eq('subscription_id', subId)
+    if (!isAdmin) q = q.eq('interno', false)
     const [{ data: os }, { data: tr }, { data: gb }] = await Promise.all([
-      supabase.from('service_orders')
-        .select('*, transformers(id,identificacao,numero_serie), gearboxes(id,identificacao,numero_serie)')
-        .eq('subscription_id', subId).order('created_at', { ascending: false }),
+      q.order('created_at', { ascending: false }),
       supabase.from('transformers').select('id,identificacao,numero_serie').eq('subscription_id', subId),
       supabase.from('gearboxes').select('id,identificacao,numero_serie').eq('subscription_id', subId),
     ])
     setItems(os || []); setTransformers(tr || []); setGearboxes(gb || [])
   }
 
-  useEffect(() => { load() }, [subId])
+  useEffect(() => { load() }, [subId, isAdmin])
+
+  async function alternarInterno(o: any) {
+    await supabase.from('service_orders').update({ interno: !o.interno }).eq('id', o.id)
+    await load()
+  }
 
   async function mudarStatus(id: string, status: string) {
     await supabase.from('service_orders').update({ status }).eq('id', id)
@@ -204,6 +213,11 @@ export default function Pendencias() {
                   {o.observacao && (
                     <div style={{fontSize:'12px', color:'var(--text-muted)', marginTop:'5px'}}>{o.observacao}</div>
                   )}
+                  {isAdmin && o.interno && (
+                    <div style={{fontSize:'11px', color:'#b45309', marginTop:'5px', fontWeight:600}}>
+                      Interna — o cliente nao ve esta pendencia
+                    </div>
+                  )}
                 </div>
 
                 <div style={{display:'flex', gap:'8px', alignItems:'center', flexShrink:0}}>
@@ -215,6 +229,15 @@ export default function Pendencias() {
                                 color:COR_STATUS[o.status]||'#6b7f72'}}>
                     {ROTULO_STATUS[o.status] || o.status}
                   </span>
+                  {isAdmin && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      title={o.interno ? 'Passar a mostrar para o cliente' : 'Esconder do cliente'}
+                      onClick={() => alternarInterno(o)}
+                    >
+                      {o.interno ? 'Mostrar' : 'Esconder'}
+                    </button>
+                  )}
                   {o.status === 'aberta' && (
                     <button className="btn btn-secondary btn-sm" onClick={() => mudarStatus(o.id, 'em_andamento')}>Iniciar</button>
                   )}
