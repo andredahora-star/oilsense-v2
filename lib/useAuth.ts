@@ -11,6 +11,30 @@ const supabase = createClient(
 /** Onde fica o tenant escolhido pelo admin. A Sidebar grava, o useAuth le. */
 export const TENANT_KEY = 'oilsense:tenant'
 
+/**
+ * Modo "ver como o cliente".
+ *
+ * Fica em sessionStorage de proposito: vale para esta aba, e some quando
+ * ela fecha. Ninguem esquece o modo ligado e conclui, dias depois, que
+ * perdeu o acesso de admin.
+ *
+ * Nao e seguranca — e um espelho. Serve para olhar a propria tela com os
+ * olhos de quem vai receber o acesso, antes de a conta existir.
+ */
+export const MODO_CLIENTE_KEY = 'oilsense:modo-cliente'
+
+export function modoCliente(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.sessionStorage.getItem(MODO_CLIENTE_KEY) === '1'
+}
+
+export function verComoCliente(ligar: boolean) {
+  if (typeof window === 'undefined') return
+  if (ligar) window.sessionStorage.setItem(MODO_CLIENTE_KEY, '1')
+  else window.sessionStorage.removeItem(MODO_CLIENTE_KEY)
+  window.location.reload()
+}
+
 /** Modulos que o cliente enxerga. Vem de subscriptions.modulos. */
 export interface Modulos {
   transformadores?: boolean
@@ -81,7 +105,8 @@ export function useAuth() {
       // filtrar sozinho. E nao usar .single(): com RLS de admin a query devolve
       // mais de uma linha e .single() lanca erro silencioso.
       const { tenant, contaAdmin } = await resolverTenant(supabase)
-      setIsAdmin(contaAdmin)
+      // No modo espelho o app inteiro passa a tratar o admin como cliente.
+      setIsAdmin(contaAdmin && !modoCliente())
       if (tenant) {
         setSubId(tenant.id)
         setCompany(tenant.company_name || '')
