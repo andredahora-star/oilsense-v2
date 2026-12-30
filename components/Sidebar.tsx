@@ -107,7 +107,11 @@ export default function Sidebar({
         </div>
       </div>
 
-      {isAdmin && tenants.length > 1 && (
+      {/* Quem ve mais de um cliente e, por definicao, quem pode trocar de
+          cliente: o RLS ja devolve uma linha so para o cliente comum. Nao
+          condicionar a isAdmin — era isso que escondia o seletor assim que o
+          admin abria um cliente, deixando-o sem caminho de volta. */}
+      {tenants.length > 1 && (
         <div style={{margin:'0 12px 12px'}}>
           <label style={{display:'block', fontSize:'10px', textTransform:'uppercase', letterSpacing:'.05em', color:'var(--text-dim)', marginBottom:'5px'}}>
             Cliente

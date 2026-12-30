@@ -33,7 +33,9 @@ const MODULOS_PADRAO: Modulos = { transformadores: true, redutores: true }
  * todas, e por isso a escolha precisa ser explicita: vem do localStorage
  * (gravado pelo seletor da Sidebar) e, na falta dele, cai na propria conta.
  */
-export async function resolverTenant(sb: SupabaseClient): Promise<{ tenant: Tenant | null; todos: Tenant[] }> {
+export async function resolverTenant(
+  sb: SupabaseClient
+): Promise<{ tenant: Tenant | null; todos: Tenant[]; contaAdmin: boolean }> {
   const { data } = await sb
     .from('subscriptions')
     .select('id, company_name, is_admin, modulos')
@@ -46,11 +48,18 @@ export async function resolverTenant(sb: SupabaseClient): Promise<{ tenant: Tena
     modulos: { ...MODULOS_PADRAO, ...(s.modulos || {}) },
   }))
 
-  if (todos.length === 0) return { tenant: null, todos }
+  // Ser admin e propriedade da CONTA, nao do tenant que esta aberto na tela.
+  // O RLS devolve uma linha so para o cliente e todas para o admin, entao
+  // basta haver uma linha admin entre elas. Ler is_admin do tenant escolhido
+  // era o que fazia o admin virar cliente ao abrir um cliente — e perder o
+  // proprio seletor que o traria de volta.
+  const contaAdmin = todos.some(t => t.is_admin)
+
+  if (todos.length === 0) return { tenant: null, todos, contaAdmin: false }
 
   const escolhido = typeof window !== 'undefined' ? window.localStorage.getItem(TENANT_KEY) : null
   const tenant = todos.find(t => t.id === escolhido) || todos.find(t => t.is_admin) || todos[0]
-  return { tenant, todos }
+  return { tenant, todos, contaAdmin }
 }
 
 export function useAuth() {
@@ -71,11 +80,11 @@ export function useAuth() {
       // guarda o criador original da conta, nao quem pode acessar. Deixar o RLS
       // filtrar sozinho. E nao usar .single(): com RLS de admin a query devolve
       // mais de uma linha e .single() lanca erro silencioso.
-      const { tenant } = await resolverTenant(supabase)
+      const { tenant, contaAdmin } = await resolverTenant(supabase)
+      setIsAdmin(contaAdmin)
       if (tenant) {
         setSubId(tenant.id)
         setCompany(tenant.company_name || '')
-        setIsAdmin(tenant.is_admin)
         setModulos(tenant.modulos)
         const { count } = await supabase.from('alerts').select('id',{count:'exact',head:true}).eq('subscription_id',tenant.id).eq('resolved',false)
         setAlertCount(count||0)

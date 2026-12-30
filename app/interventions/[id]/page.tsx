@@ -7,6 +7,7 @@ import FotosDaIntervencao from '@/components/FotosDaIntervencao'
 import {
   getIntervention, setEstado, responderChecklist,
   ESTADOS, ESTADO_LABEL, ESTADO_DONO, faseDoEstado, COR_FASE, dataCurta,
+  registroTravado,
   listarDocumentos, enviarDocumento, abrirDocumento, removerDocumento,
   TIPOS_DOCUMENTO, TIPO_DOCUMENTO_LABEL, tamanhoLegivel,
   listarTemplates, aplicarTemplate, BLOCO_LABEL,
@@ -145,6 +146,10 @@ export default function InterventionDetail({ params }: { params: { id: string } 
     .filter((b, i, todos) => todos.indexOf(b) === i)
   const equipe = Array.isArray(intervencao.equipe) ? intervencao.equipe : []
 
+  // Depois de devolvida, a intervencao vira prova e nao rascunho. Para o
+  // cliente a tela fica de leitura; o admin segue podendo corrigir.
+  const travado = registroTravado(intervencao.estado, isAdmin)
+
   return (
     <div className="app-layout">
       <Sidebar email={user?.email} company={company} isAdmin={isAdmin} alertCount={alertCount} />
@@ -190,7 +195,7 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                 className="input select"
                 style={{flex:'0 0 230px'}}
                 value={intervencao.estado}
-                disabled={salvando}
+                disabled={salvando || travado}
                 onChange={e => mudarEstado(e.target.value as Estado)}
               >
                 {ESTADOS.map(e => <option key={e} value={e}>{ESTADO_LABEL[e]}</option>)}
@@ -233,6 +238,18 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                 {respondidos} de {checklist.length} respondidos
               </div>
 
+              {travado && (
+                <div style={{
+                  fontSize:'11px', lineHeight:1.5, color:'var(--text-muted)',
+                  background:'rgba(13,148,136,.07)', border:'1px solid rgba(13,148,136,.2)',
+                  borderRadius:'6px', padding:'9px 11px', marginBottom:'14px',
+                }}>
+                  A maquina ja foi devolvida. O que esta aqui e o registro do que foi
+                  executado em campo e sustenta a medicao, por isso nao e mais editavel.
+                  Divergencia se resolve abrindo uma pendencia, nao mudando a resposta.
+                </div>
+              )}
+
               {blocos.map(bloco => (
                 <div key={bloco} style={{marginBottom:'16px'}}>
                   <div style={{fontSize:'11px', textTransform:'uppercase', letterSpacing:'.04em', color:'var(--text-dim)', marginBottom:'8px'}}>
@@ -244,21 +261,34 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                         <span style={{color:'var(--text-dim)', marginRight:'6px'}}>{c.item}</span>
                         {c.pergunta}
                       </div>
-                      <div style={{display:'flex', gap:'6px'}}>
-                        {([
-                          {v:'sim', l:'Sim'},
-                          {v:'nao', l:'Nao'},
-                          {v:'nao_aplicavel', l:'N/A'},
-                        ] as const).map(op => (
-                          <button
-                            key={op.v}
-                            className={'btn btn-sm ' + (c.resposta === op.v ? 'btn-primary' : 'btn-secondary')}
-                            onClick={() => responder(c, op.v)}
-                          >
-                            {op.l}
-                          </button>
-                        ))}
-                      </div>
+                      {travado ? (
+                        <span className={'badge ' + (
+                          c.resposta === 'nao' ? 'badge-critico'
+                          : c.resposta === 'sim' ? 'badge-normal'
+                          : 'badge-atencao'
+                        )}>
+                          {c.resposta === 'sim' ? 'Sim'
+                            : c.resposta === 'nao' ? 'Nao'
+                            : c.resposta === 'nao_aplicavel' ? 'N/A'
+                            : 'Sem resposta'}
+                        </span>
+                      ) : (
+                        <div style={{display:'flex', gap:'6px'}}>
+                          {([
+                            {v:'sim', l:'Sim'},
+                            {v:'nao', l:'Nao'},
+                            {v:'nao_aplicavel', l:'N/A'},
+                          ] as const).map(op => (
+                            <button
+                              key={op.v}
+                              className={'btn btn-sm ' + (c.resposta === op.v ? 'btn-primary' : 'btn-secondary')}
+                              onClick={() => responder(c, op.v)}
+                            >
+                              {op.l}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       {c.observacao && (
                         <div style={{fontSize:'11px', color:'var(--text-muted)', marginTop:'6px'}}>{c.observacao}</div>
                       )}
@@ -296,7 +326,7 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                         ))}
                       </optgroup>
                     </select>
-                    <button className="btn btn-secondary btn-sm" disabled={aplicando} onClick={acrescentarModelo}>
+                    <button className="btn btn-secondary btn-sm" disabled={aplicando || travado} onClick={acrescentarModelo}>
                       {aplicando ? 'Acrescentando...' : 'Acrescentar'}
                     </button>
                   </div>
@@ -410,7 +440,9 @@ export default function InterventionDetail({ params }: { params: { id: string } 
                     </div>
                   </div>
                   <button className="btn btn-secondary btn-sm" onClick={() => verDocumento(d)}>Abrir</button>
-                  <button className="btn btn-danger btn-sm" onClick={() => apagarDocumento(d)}>Remover</button>
+                  {!travado && (
+                    <button className="btn btn-danger btn-sm" onClick={() => apagarDocumento(d)}>Remover</button>
+                  )}
                 </div>
               ))}
             </div>
@@ -423,6 +455,7 @@ export default function InterventionDetail({ params }: { params: { id: string } 
             emitidoEm={intervencao.programada_para}
             fotos={fotos}
             checklist={checklist}
+            travado={travado}
             aoMudar={recarregar}
           />
         </div>

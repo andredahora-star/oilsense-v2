@@ -24,11 +24,13 @@ interface Props {
   emitidoEm?: string | null
   fotos: InterventionDocument[]
   checklist: ChecklistItem[]
+  /** Registro fechado: a galeria vira so leitura (ver registroTravado). */
+  travado?: boolean
   aoMudar: () => Promise<void> | void
 }
 
 export default function FotosDaIntervencao({
-  supabase, subscriptionId, interventionId, emitidoEm, fotos, checklist, aoMudar,
+  supabase, subscriptionId, interventionId, emitidoEm, fotos, checklist, travado, aoMudar,
 }: Props) {
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [arrastando, setArrastando] = useState(false)
@@ -95,15 +97,27 @@ export default function FotosDaIntervencao({
     <div className="card" style={{padding:'18px', marginTop:'20px'}}>
       <div style={{fontSize:'13px', fontWeight:600, marginBottom:'2px'}}>Registro fotografico</div>
       <div style={{fontSize:'11px', color:'var(--text-muted)', marginBottom:'14px'}}>
-        Arraste a pasta inteira da maquina. As fotos sao reduzidas para {LADO_MAXIMO_FOTO} px antes de subir,
-        o que mantem o carimbo de TAG, data e hora legivel e evita encher o armazenamento.
+        {travado ? (
+          <>
+            Fotos tiradas durante a execucao, com o carimbo de TAG, data e hora. Clique para
+            abrir em tamanho cheio. A etiqueta verde diz a que item do checklist a foto se refere.
+          </>
+        ) : (
+          <>
+            Arraste a pasta inteira da maquina. As fotos sao reduzidas para {LADO_MAXIMO_FOTO} px antes de subir,
+            o que mantem o carimbo de TAG, data e hora legivel e evita encher o armazenamento.
+          </>
+        )}
         {fotos.length > 0 && (
           <> {' '}Hoje sao {fotos.length} {fotos.length === 1 ? 'foto' : 'fotos'} ({tamanhoLegivel(peso)})
           {comItem > 0 ? `, ${comItem} com item apontado` : ''}.</>
         )}
       </div>
 
-      {/* Area de arrastar */}
+      {/* Area de arrastar. Some com o registro fechado: foto nova depois da
+          devolucao nao e registro de campo, e documentar isso como se fosse
+          atrapalha quem for ler o dossie depois. */}
+      {!travado && (
       <div
         onDragOver={e => { e.preventDefault(); setArrastando(true) }}
         onDragLeave={() => setArrastando(false)}
@@ -149,6 +163,7 @@ export default function FotosDaIntervencao({
           onChange={e => receber(e.target.files)}
         />
       </div>
+      )}
 
       {erro && (
         <div style={{fontSize:'11px', color:'var(--yellow)', marginTop:'10px'}}>{erro}</div>
@@ -215,27 +230,35 @@ export default function FotosDaIntervencao({
                 )}
               </div>
 
-              <select
-                className="input select"
-                style={{fontSize:'10px', padding:'4px 6px', marginTop:'5px', width:'100%'}}
-                value={f.checklist_item || ''}
-                onChange={e => apontarItem(f, e.target.value)}
-              >
-                <option value="">Sem item</option>
-                {checklist.map(c => (
-                  <option key={c.id} value={c.item}>
-                    {c.item} - {c.pergunta.slice(0, 58)}
-                  </option>
-                ))}
-              </select>
+              {travado ? (
+                <div style={{fontSize:'10px', color:'var(--text-muted)', marginTop:'5px', textAlign:'center'}}>
+                  {f.checklist_item || '--'}
+                </div>
+              ) : (
+                <>
+                  <select
+                    className="input select"
+                    style={{fontSize:'10px', padding:'4px 6px', marginTop:'5px', width:'100%'}}
+                    value={f.checklist_item || ''}
+                    onChange={e => apontarItem(f, e.target.value)}
+                  >
+                    <option value="">Sem item</option>
+                    {checklist.map(c => (
+                      <option key={c.id} value={c.item}>
+                        {c.item} - {c.pergunta.slice(0, 58)}
+                      </option>
+                    ))}
+                  </select>
 
-              <button
-                className="btn btn-secondary btn-sm"
-                style={{fontSize:'10px', padding:'3px 7px', marginTop:'4px', width:'100%'}}
-                onClick={() => remover(f)}
-              >
-                Remover
-              </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{fontSize:'10px', padding:'3px 7px', marginTop:'4px', width:'100%'}}
+                    onClick={() => remover(f)}
+                  >
+                    Remover
+                  </button>
+                </>
+              )}
             </div>
           ))}
         </div>
