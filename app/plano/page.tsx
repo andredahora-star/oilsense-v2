@@ -19,8 +19,13 @@ import {
 // aberta — essa fura a ordem, e arrasta o circuito dela para a frente.
 // ---------------------------------------------------------------------
 
-const MOBILIZACAO = 19000     // por campanha, nao por maquina
-const POR_WTG = 12500         // intervencao completa de 2 dias
+// Preco nao mora aqui.
+//
+// Esta pagina roda no navegador do cliente: qualquer constante escrita
+// nela viaja junto, e esconder a coluna com isAdmin nao esconde o numero
+// de quem abrir o codigo. O valor da campanha vive na proposta assinada,
+// que e documento e tem contexto. A tela mostra a ordem das campanhas e o
+// motivo dela.
 
 export default function Plano() {
   const { user, subId, company, loading, isAdmin, alertCount, supabase } = useAuth()
@@ -67,7 +72,6 @@ export default function Plano() {
     return 0
   })
 
-  const brl = (v: number) => 'R$ ' + v.toLocaleString('pt-BR')
   const pct = total ? Math.round((comBase / total) * 100) : 0
 
   return (
@@ -153,14 +157,11 @@ export default function Plano() {
                   <th style={th}>WTG</th>
                   <th style={th}>Medidas</th>
                   <th style={th}>Excecoes</th>
-                  {isAdmin && <th style={{...th, textAlign:'right'}}>Custo da campanha</th>}
-                  {isAdmin && <th style={{...th, textAlign:'right'}}>Por aerogerador</th>}
                 </tr>
               </thead>
               <tbody>
                 {campanhas.map((c, i) => {
                   const n = c.maquinas.length
-                  const custo = MOBILIZACAO + n * POR_WTG
                   const medidas = c.maquinas.filter(m => m.ultima_faixa).length
                   const exc = comExcecao[c.circuito] || 0
                   return (
@@ -170,31 +171,17 @@ export default function Plano() {
                       <td style={td}>{n}</td>
                       <td style={{...td, color: medidas ? 'var(--accent)' : 'var(--text-dim)'}}>{medidas}</td>
                       <td style={{...td, color: exc ? 'var(--yellow)' : 'var(--text-dim)'}}>{exc || '--'}</td>
-                      {isAdmin && <td style={{...td, textAlign:'right'}}>{brl(custo)}</td>}
-                      {isAdmin && <td style={{...td, textAlign:'right', fontWeight:600}}>{brl(Math.round(custo / n))}</td>}
                     </tr>
                   )
                 })}
               </tbody>
             </table>
           </div>
-          {/* O custo e informacao comercial da OilSense: o cliente ve a ordem
-              das campanhas e o porque dela, nao o preco. */}
-          {isAdmin ? (
-            <p style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'10px'}}>
-              Mobilizacao de {brl(MOBILIZACAO)} por campanha e {brl(POR_WTG)} por aerogerador,
-              conforme a PDO 093/2026 REV02. A mobilizacao nao se repete enquanto a frente
-              estiver em campo: diluida em onze maquinas ela custa {brl(Math.round(MOBILIZACAO / 11))} cada;
-              numa maquina sozinha, custa os {brl(MOBILIZACAO)} inteiros. E por isso que a
-              campanha e por circuito, e nao por maquina.
-            </p>
-          ) : (
-            <p style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'10px'}}>
-              A mobilizacao nao se repete enquanto a frente estiver em campo. Por isso a campanha
-              e organizada por circuito, e nao por maquina: subir uma vez e atender as onze sai
-              mais eficiente do que atender maquinas soltas.
-            </p>
-          )}
+          <p style={{fontSize:'12px',color:'var(--text-muted)',marginTop:'10px'}}>
+            A mobilizacao nao se repete enquanto a frente estiver em campo. Por isso a campanha
+            e organizada por circuito, e nao por maquina: subir uma vez e atender as onze sai
+            mais eficiente do que atender maquinas soltas.
+          </p>
 
         </div>
       </main>
