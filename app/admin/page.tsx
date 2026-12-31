@@ -298,7 +298,7 @@ export default function AdminPage() {
                         Membros da empresa ({(s.members||[]).length}) — todos com o mesmo nível de acesso
                       </div>
                       {(s.members||[]).length === 0 && (
-                        <div style={{fontSize:'11.5px',color:'var(--text-dim)',marginBottom:'10px'}}>Migração de multiusuário ainda não rodou — usando login único por enquanto.</div>
+                        <div style={{fontSize:'11.5px',color:'var(--text-dim)',marginBottom:'10px'}}>Nenhum login adicional ainda — só o dono da conta entra. Use o campo abaixo para acrescentar.</div>
                       )}
                       {(s.members||[]).length > 0 && (
                         <div style={{display:'flex',flexDirection:'column',gap:'6px',marginBottom:'10px'}}>
