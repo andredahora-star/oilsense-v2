@@ -448,16 +448,23 @@ export default function InterventionDetail({ params }: { params: { id: string } 
             </div>
           </div>
 
-          <FotosDaIntervencao
-            supabase={supabase}
-            subscriptionId={intervencao.subscription_id}
-            interventionId={params.id}
-            emitidoEm={intervencao.programada_para}
-            fotos={fotos}
-            checklist={checklist}
-            travado={travado}
-            aoMudar={recarregar}
-          />
+          {/* O registro fotografico e prova de execucao, nao material de
+              leitura do cliente: sao centenas de fotos por maquina, e em
+              grade elas afogam o checklist, que e o que a pessoa veio ler.
+              As fotos continuam no banco e sustentam o relatorio; quem
+              precisa olhar foto e quem executou. */}
+          {isAdmin && (
+            <FotosDaIntervencao
+              supabase={supabase}
+              subscriptionId={intervencao.subscription_id}
+              interventionId={params.id}
+              emitidoEm={intervencao.programada_para}
+              fotos={fotos}
+              checklist={checklist}
+              travado={travado}
+              aoMudar={recarregar}
+            />
+          )}
         </div>
       </main>
     </div>
